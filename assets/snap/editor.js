@@ -93,7 +93,18 @@ var SnapApp = (function () {
             editor.setPosition(new Point(left, 0));
             editor.setExtent(new Point(this.width() - left, this.height()));
             // out of sight, yet "visible", so programs behave as usual
-            stage.setPosition(new Point(this.width() + 1000, 0));
+            if (popup && tileMin) {
+                layoutTile();
+                stage.setScale(1);
+                stage.setPosition(new Point(this.width() + 1000, 0));
+            } else if (popup) {
+                const r = layoutTile();
+                stage.setScale(r.w / ZOOM / stage.dimensions.x);
+                stage.setPosition(new Point(r.x / ZOOM, r.y / ZOOM));
+            } else {
+                stage.setScale(1);
+                stage.setPosition(new Point(this.width() + 1000, 0));
+            }
         }
         this.changed();
     };
@@ -169,6 +180,88 @@ var SnapApp = (function () {
 
     function panelInset() {
         return panelOpen && !panelFull ? $('panel').offsetWidth : 0;
+    }
+
+    // Result tile ------------------------------------------------------
+
+    const TILE_HEAD = 0, TILE_W = 320;
+    let popup = false, tileX = null, tileY = 64, tileMin = false;
+
+    // cut a window out of the panel where the tile sits, so the tile is never hidden behind it
+    function cutHole() {
+        const panel = $('panel');
+        if (!popup || tileMin || panel.hidden) {
+            panel.style.clipPath = '';
+            return;
+        }
+        const pw = panel.offsetWidth, ph = panel.offsetHeight,
+            w = Math.min(TILE_W, window.innerWidth - 24),
+            h = Math.round(w * ide.stage.dimensions.y / ide.stage.dimensions.x),
+            x0 = tileX, y0 = tileY, x1 = tileX + w, y1 = tileY + h;
+        if (x0 >= pw + 20 || x1 <= 0) {panel.style.clipPath = ''; return; }
+        panel.style.clipPath = "path(evenodd, 'M-40 -40H" + (pw + 60) + "V" + (ph + 40) + "H-40Z M" +
+            x0 + " " + y0 + "H" + x1 + "V" + y1 + "H" + x0 + "Z')";
+    }
+
+    function layoutTile() {
+        const w = Math.min(TILE_W, window.innerWidth - 24),
+            h = Math.round(w * ide.stage.dimensions.y / ide.stage.dimensions.x);
+        if (tileX === null) {tileX = window.innerWidth - w - 80; }
+        tileX = Math.max(8, Math.min(tileX, window.innerWidth - w - 8));
+        tileY = Math.max(8, Math.min(tileY, window.innerHeight - h - TILE_HEAD - 8));
+        const el = $('tile');
+        el.style.transform = 'translate(' + tileX + 'px,' + tileY + 'px)';
+        $('tileBody').style.height = h + 'px';
+        el.style.width = w + 'px';
+        el.classList.toggle('min', tileMin);
+        cutHole();
+        return {x: tileX, y: tileY + TILE_HEAD, w: w, h: h};
+    }
+
+    function openTile() {
+        popup = true;
+        tileMin = false;
+        ide.add(ide.stage); // in front of the scripting area
+        $('tile').hidden = false;
+        ide.fixLayout();
+    }
+
+    function closeTile() {
+        if (!popup) {return; }
+        popup = false;
+        $('tile').hidden = true;
+        cutHole();
+        ide.fixLayout();
+    }
+
+    function startTile() {
+        const bar = $('tile');
+        let grab = null;
+        bar.addEventListener('pointerdown', e => {
+            if (e.target.closest('button')) {return; }
+            grab = {dx: e.clientX - tileX, dy: e.clientY - tileY};
+            bar.setPointerCapture(e.pointerId);
+            e.preventDefault();
+        });
+        bar.addEventListener('pointermove', e => {
+            if (!grab) {return; }
+            tileX = e.clientX - grab.dx;
+            tileY = e.clientY - grab.dy;
+            ide.fixLayout();
+        });
+        const drop = () => {grab = null; };
+        bar.addEventListener('pointerup', drop);
+        bar.addEventListener('pointercancel', drop);
+        $('tileClose').onclick = closeTile;
+        $('tileFull').onclick = () => {closeTile(); show('output'); };
+        $('tileMin').onclick = () => {
+            tileMin = !tileMin;
+            $('tileMin').firstElementChild.firstElementChild.setAttribute('d',
+                tileMin ? 'M5 5h14v14H5z' : 'M5 18h14');
+            $('tileMin').setAttribute('aria-label', tileMin ? 'Restore' : 'Minimise');
+            ide.fixLayout();
+        };
+        window.addEventListener('resize', cutHole);
     }
 
     function applyZoom(factor) {
@@ -501,6 +594,32 @@ var SnapApp = (function () {
         sendState();
     }
 
+    // drag the vertical line on the panel's right edge to resize it
+    function startGrip() {
+        const grip = $('panelGrip'), panel = $('panel');
+        let startX = 0, startW = 0;
+        grip.addEventListener('pointerdown', event => {
+            startX = event.clientX;
+            startW = panel.offsetWidth;
+            grip.setPointerCapture(event.pointerId);
+            grip.classList.add('drag');
+            event.preventDefault();
+        });
+        grip.addEventListener('pointermove', event => {
+            if (!grip.classList.contains('drag')) {return; }
+            const max = Math.max(160, window.innerWidth - 120);
+            panel.style.width = Math.min(max, Math.max(160, startW + event.clientX - startX)) + 'px';
+            cutHole();
+        });
+        const end = () => {
+            if (!grip.classList.contains('drag')) {return; }
+            grip.classList.remove('drag');
+            if (view === 'work') {ide.fixLayout(); }
+        };
+        grip.addEventListener('pointerup', end);
+        grip.addEventListener('pointercancel', end);
+    }
+
     function libraryNames() {
         return Array.from(SpriteMorph.prototype.customCategories.keys()).sort();
     }
@@ -798,6 +917,7 @@ var SnapApp = (function () {
             world.hand.destroyTemporaries();
             if (world.activeMenu) {world.activeMenu.destroy(); }
             view = next;
+            if (next === 'output') {closeTile(); }
             document.body.className = 'view-' + next;
             $('toast').classList.remove('on');
             ide.toggleAppMode();
@@ -1059,7 +1179,11 @@ var SnapApp = (function () {
         },
 
         run() {
-            show('output');
+            if (view === 'output') {
+                ide.runScripts();
+                return;
+            }
+            openTile();
             ide.runScripts();
         },
 
@@ -1076,6 +1200,92 @@ var SnapApp = (function () {
             const failed = addLibraries(libraries);
             setPanel(false);
             opened('');
+            return {failed: failed};
+        },
+
+        /*
+            A ready-made example: a new project with the built-in libraries
+            and one script that calls the library's examples block.
+        */
+        /* View options: block size, and tidying the scripting area. */
+        setView({blockScale, cleanUp}) {
+            if (blockScale) { ide.setBlocksScale(blockScale); }
+            if (cleanUp) {
+                const scripts = ide.currentSprite.scripts;
+                scripts.cleanUp();
+                // keep clear of the project-name chip along the top edge
+                scripts.children.forEach(each => each.moveBy(new Point(0, 70)));
+                scripts.adjustBounds();
+            }
+            return {scale: SyntaxElementMorph.prototype.scale};
+        },
+
+        openExample({title, spec, number, libraries, blocks}) {
+            ide.stopAllScripts();
+            ide.newProject();
+            hasFile = false;
+            const failed = addLibraries(libraries),
+                def = blocks ? null :
+                    ide.stage.globalBlocks.find(each => each.spec.startsWith(spec));
+            if (blocks) {
+                const scripts = ide.currentSprite.scripts;
+                const build = ([name, ...values]) => {
+                    let block;
+                    if (name.startsWith('@')) {
+                        block = ide.currentSprite.blockForSelector(name.slice(1), true);
+                    } else {
+                        const found = ide.stage.globalBlocks.find(
+                            each => each.spec.startsWith(name));
+                        if (found) {
+                            block = found.blockInstance();
+                            block.refreshDefaults(found);
+                        }
+                    }
+                    if (!block) {failed.push(name); return null; }
+                    values.forEach((value, i) => {
+                        const slot = block.inputs()[i];
+                        if (!slot || value === null) {return; }
+                        if (Array.isArray(value)) {
+                            const inner = build(value);
+                            if (inner) {block.replaceInput(slot, inner); }
+                        } else if (slot.setContents) {
+                            slot.setContents(value);
+                        }
+                    });
+                    return block;
+                };
+                let top = null, last = null;
+                blocks.forEach(each => {
+                    const block = build(each);
+                    if (!block) {return; }
+                    if (!top) {
+                        top = block;
+                    } else if (last && last.nextBlock && !block.isReporter) {
+                        last.nextBlock(block);
+                    }
+                    last = block;
+                });
+                if (top) {
+                    scripts.add(top);
+                    top.setPosition(scripts.position().add(new Point(20, 90)));
+                    top.fixLayout();
+                    scripts.adjustBounds();
+                }
+            } else if (!def) {
+                failed.push(spec);
+            } else {
+                const block = def.blockInstance(),
+                    scripts = ide.currentSprite.scripts;
+                block.inputs()[0].setContents(number);
+                scripts.add(block);
+                block.setPosition(scripts.position().add(new Point(20, 90)));
+                block.fixLayout();
+                scripts.adjustBounds();
+            }
+            ide.setProjectName(title);
+            setPanel(false);
+            opened(title);
+            sendState();
             return {failed: failed};
         },
 
@@ -1281,6 +1491,8 @@ var SnapApp = (function () {
         $('zoomOut').onclick = () => setZoom(Math.max(0.5, (Math.ceil(zoom * 4 - 0.01) - 1) / 4));
         $('zoomFit').onclick = zoomToFit;
         $('closeOutput').onclick = () => show('work');
+        startTile();
+        startGrip();
         $('undo').onclick = () => {
             $('toast').classList.remove('on');
             if (undoTarget) {

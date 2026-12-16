@@ -2,7 +2,7 @@
 :root { --right: 0px; }
 html, body {
   margin: 0; width: 100%; height: 100%; overflow: hidden; position: fixed;
-  background: #2f2f33; color: #e6e0e9; font-family: system-ui, sans-serif;
+  background: #14171d; color: #e8ebf2; font-family: system-ui, sans-serif;
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
   overscroll-behavior: none; touch-action: none;
 }
@@ -20,49 +20,54 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 #title {
   position: absolute; left: 12px; top: 12px; height: 32px; max-width: 45%; padding: 0 12px; border-radius: 16px;
-  background: #1f1f22; display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap;
+  background: #181c24; display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap;
 }
 #title b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
-#title span { color: #b8b2bf; }
+#title span { color: #9aa4b5; }
 #actions { position: absolute; right: calc(12px + var(--right)); top: 12px; display: flex; gap: 8px; }
 #actions button {
-  height: 44px; padding: 0 14px 0 10px; border-radius: 22px; background: #1f1f22; gap: 6px; font-size: 13px; font-weight: 600;
+  height: 44px; padding: 0 14px 0 10px; border-radius: 22px; background: #181c24; gap: 6px; font-size: 13px; font-weight: 600;
 }
-#zoom { position: absolute; right: calc(12px + var(--right)); bottom: 12px; height: 44px; border-radius: 22px; background: #1f1f22; display: flex; align-items: center; }
+#zoom { position: absolute; right: calc(12px + var(--right)); bottom: 12px; height: 44px; border-radius: 22px; background: #181c24; display: flex; align-items: center; }
 #zoom button { width: 44px; height: 44px; }
 #zoomLabel { width: 44px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
 button:active { opacity: .7; }
 #loading {
   position: absolute; left: calc(12px + var(--panel, 0px)); bottom: 12px; height: 32px; padding: 0 12px; border-radius: 16px;
-  background: #1f1f22; display: none; align-items: center; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums;
+  background: #181c24; display: none; align-items: center; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums;
 }
 #loading.on { display: flex; }
 /* Progress is drawn, not animated: an endless animation in an Android web view
    takes so much time that the loading itself gets much slower */
 #loading i {
   width: 14px; height: 14px; border-radius: 7px;
-  background: conic-gradient(#ff5c7a var(--done, 0%), #5f5b66 0);
+  background: conic-gradient(#ff5c7a var(--done, 0%), #2e3544 0);
 }
 #boot {
-  position: absolute; inset: 0; background: #2f2f33; display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 12px; font-size: 13px; color: #cac4d0;
+  position: absolute; inset: 0; background: #14171d; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px; font-size: 13px; color: #9aa4b5;
 }
 
 #panel {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 50%; min-width: 392px; background: #1f1f22; border-right: 1px solid #3a3a3e;
+  position: absolute; left: 0; top: 0; bottom: 0; width: 50%; min-width: 160px; background: #181c24; border-right: 1px solid #2a303c;
   display: flex; flex-direction: column; pointer-events: auto;
 }
 #panel[hidden] { display: none; }
 #panel.full { width: 100%; border-right: 0; padding-right: var(--right); }
 /* kept in the page while a block is dragged out: removing it would end the touch */
+#panel.full { width: 100% !important; }
+#panelGrip { position: absolute; top: 0; bottom: 0; right: -16px; width: 32px; z-index: 6; cursor: col-resize; touch-action: none; display: flex; align-items: center; justify-content: center; }
+#panelGrip i { width: 6px; height: 64px; border-radius: 3px; background: #6b7488; box-shadow: 0 0 0 1px rgba(0,0,0,.35); }
+#panelGrip.drag i { background: #8fb0ff; }
+#panel.full #panelGrip { display: none; }
 #panel.away { opacity: 0; pointer-events: none; }
 #tabs {
   display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 28px; gap: 4px; padding: 6px;
-  border-bottom: 1px solid #3a3a3e; background: #26262a; flex: none; max-height: 136px; overflow-y: auto; touch-action: pan-y;
+  border-bottom: 1px solid #2a303c; background: #1b2029; flex: none; max-height: 136px; overflow-y: auto; touch-action: pan-y;
 }
 #panel.full #tabs { grid-template-columns: repeat(9, minmax(0, 1fr)) 74px; }
 .tab {
-  min-width: 0; border-radius: 8px; overflow: hidden; background: #17171a; color: #f2eff5; font-size: 11px; font-weight: 700;
+  min-width: 0; border-radius: 8px; overflow: hidden; background: #0e1116; color: #e8ebf2; font-size: 11px; font-weight: 700;
   align-items: stretch; justify-content: flex-start;
 }
 .tab i { width: 9px; flex: none; background: var(--c); }
@@ -71,15 +76,15 @@ button:active { opacity: .7; }
 .tab[aria-pressed=true] { background: var(--c); color: var(--on); }
 #panelTools { grid-column: 5; grid-row: 2; display: flex; justify-content: flex-end; gap: 2px; }
 #panel.full #panelTools { grid-column: 10; grid-row: 1; }
-#panelTools button { width: 36px; height: 28px; border-radius: 8px; background: #3d3d42; }
+#panelTools button { width: 36px; height: 28px; border-radius: 8px; background: #262c38; }
 #blocks {
   flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch;
   display: flex; flex-wrap: wrap; align-content: flex-start; align-items: center; column-gap: 6px; row-gap: 2px; padding: 6px;
 }
 .blk { min-height: 32px; max-width: 100%; padding: 2px 0; flex: none; }
 .blk canvas { display: block; max-width: 100%; object-fit: contain; object-position: left; pointer-events: none; }
-.act { height: 28px; margin: 2px 0; padding: 0 10px; border-radius: 8px; background: #3d3d42; font-size: 11px; font-weight: 700; }
-.empty { padding: 12px 6px; font-size: 13px; color: #b8b2bf; }
+.act { height: 28px; margin: 2px 0; padding: 0 10px; border-radius: 8px; background: #262c38; font-size: 11px; font-weight: 700; }
+.empty { padding: 12px 6px; font-size: 13px; color: #9aa4b5; }
 
 #ghost { position: absolute; left: 0; top: 0; pointer-events: none; opacity: .85; display: none; filter: drop-shadow(0 6px 10px rgba(0,0,0,.5)); }
 #bin {
@@ -96,7 +101,7 @@ button:active { opacity: .7; }
 .lifted #loading, .lifted #actions, .lifted #zoom, .lifted #toast { display: none; }
 .dialog #loading, .dialog #title, .dialog #actions, .dialog #zoom { display: none; }
 .pill {
-  position: absolute; left: 50%; transform: translateX(-50%); height: 44px; padding: 0 16px; border-radius: 22px; background: #e6e0e9;
+  position: absolute; left: 50%; transform: translateX(-50%); height: 44px; padding: 0 16px; border-radius: 22px; background: #e8ebf2;
   color: #1d1b20; display: none; align-items: center; gap: 12px; font-size: 13px; white-space: nowrap;
 }
 #hint { bottom: 12px; }
@@ -114,3 +119,14 @@ button:active { opacity: .7; }
 #status i { width: 10px; height: 10px; border-radius: 5px; background: #938f99; }
 #status.on i { background: #69f0ae; }
 #closeOutput { position: absolute; right: calc(12px + var(--right)); top: 12px; width: 44px; height: 44px; border-radius: 22px; background: #2b2930; }
+
+/* movable result tile: the header is HTML, the stage itself is drawn by Morphic below the body */
+#tile { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; filter: drop-shadow(0 8px 18px rgba(0,0,0,.55)); }
+#tile[hidden] { display: none; }
+.view-output #tile { display: none; }
+#tileBar { position: absolute; right: 6px; top: 6px; z-index: 2; height: 34px; display: flex; align-items: center; gap: 0; padding: 0 2px; background: rgba(31,31,34,.72); border-radius: 17px; pointer-events: auto; touch-action: none; }
+#tileGrab { width: 30px; height: 34px; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; }
+#tileGrab svg, #tileBar svg { width: 18px; height: 18px; stroke: #e6e1e9; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#tileBar button { width: 32px; height: 32px; border-radius: 16px; }
+#tile.min #tileBody { display: none; }
+#tileBody { border-radius: 0 0 12px 12px; pointer-events: auto; touch-action: none; cursor: grab; }

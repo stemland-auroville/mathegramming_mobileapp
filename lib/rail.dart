@@ -21,7 +21,7 @@ class Rail extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       width: 68,
-      color: const Color(0xFF141218),
+      color: const Color(0xFF0E1116),
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -85,7 +85,7 @@ class _Destination extends StatelessWidget {
       button: true,
       selected: on,
       child: Material(
-        color: on ? const Color(0xFF4A4458) : Colors.transparent,
+        color: on ? const Color(0xFF22304F) : Colors.transparent,
         borderRadius: BorderRadius.circular(14),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -99,7 +99,7 @@ class _Destination extends StatelessWidget {
                 label,
                 maxLines: 1,
                 textScaler: TextScaler.noScaling,
-                style: const TextStyle(fontSize: 11, color: Color(0xFFE6E0E9), height: 1.2),
+                style: const TextStyle(fontSize: 11, color: Color(0xFFE8EBF2), height: 1.2),
               ),
             ],
           ),
@@ -130,9 +130,9 @@ class _Control extends StatelessWidget {
             width: 54,
             height: 34,
             decoration: BoxDecoration(
-              color: const Color(0xFF3A3A3D),
+              color: const Color(0xFF1F2430),
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFF4A4A4E)),
+              border: Border.all(color: const Color(0xFF2E3544)),
             ),
             alignment: Alignment.center,
             child: CustomPaint(size: const Size.square(21), painter: painter),
@@ -143,8 +143,8 @@ class _Control extends StatelessWidget {
   }
 }
 
-const _foreground = Color(0xFFE6E0E9);
-const _shadow = Color(0xFF1C1C1E);
+const _foreground = Color(0xFFE8EBF2);
+const _shadow = Color(0xFF0E1116);
 
 /// Both icons use the shapes and colours of Snap!'s symbols.js, on a 14 unit
 /// grid with Snap!'s one unit shadow at the top left.

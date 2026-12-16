@@ -6,14 +6,16 @@ class MoreMenu extends StatelessWidget {
     required this.onImportLibrary,
     required this.onImportProject,
     required this.onProjects,
+    required this.onExamples,
+    required this.onView,
   });
 
-  final VoidCallback onImportLibrary, onImportProject, onProjects;
+  final VoidCallback onImportLibrary, onImportProject, onProjects, onExamples, onView;
 
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: const Color(0xFF2B2930),
+      color: const Color(0xFF181C24),
       elevation: 12,
       borderRadius: BorderRadius.circular(16),
       clipBehavior: Clip.antiAlias,
@@ -37,7 +39,9 @@ class MoreMenu extends StatelessWidget {
                 'Open a Snap! project file',
                 onImportProject,
               ),
-              const Divider(height: 9, indent: 16, endIndent: 16, color: Color(0xFF49454F)),
+              const Divider(height: 9, indent: 16, endIndent: 16, color: Color(0xFF2A303C)),
+              _entry(Icons.lightbulb_outline, 'Examples', 'Ready-made library projects', onExamples, color: const Color(0xFFFFD166)),
+              _entry(Icons.zoom_in_outlined, 'View', 'Block size, tidy up', onView),
               _entry(Icons.grid_view_outlined, 'My Projects', 'Saved on this device', onProjects),
             ],
           ),
@@ -51,7 +55,7 @@ class MoreMenu extends StatelessWidget {
     String title,
     String detail,
     VoidCallback onTap, {
-    Color color = const Color(0xFFE6E0E9),
+    Color color = const Color(0xFFE8EBF2),
   }) {
     return InkWell(
       onTap: onTap,
@@ -69,7 +73,7 @@ class MoreMenu extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-                    Text(detail, style: const TextStyle(fontSize: 12, color: Color(0xFFCAC4D0))),
+                    Text(detail, style: const TextStyle(fontSize: 12, color: Color(0xFF9AA4B5))),
                   ],
                 ),
               ),

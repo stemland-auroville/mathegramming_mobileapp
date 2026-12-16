@@ -11,6 +11,8 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import 'built_in_libraries.dart';
 import 'dialogs.dart';
+import 'examples.dart';
+import 'examples_dialog.dart';
 import 'more_menu.dart';
 import 'projects_view.dart';
 import 'rail.dart';
@@ -58,7 +60,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       _builtIn = await loadBuiltInLibraries();
       await _server.ensureRunning();
       await _web.setJavaScriptMode(JavaScriptMode.unrestricted);
-      await _web.setBackgroundColor(const Color(0xFF2F2F33));
+      await _web.setBackgroundColor(const Color(0xFF14171D));
       await _web.setOverScrollMode(WebViewOverScrollMode.never);
       await _web.enableZoom(false);
       if (_web.platform case final AndroidWebViewController android) {
@@ -324,6 +326,43 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     await _switchedTo(null);
   }
 
+  // Examples
+
+  Future<void> _viewOptions() async {
+    setState(() => _moreOpen = false);
+    final choice = await showDialog<Map<String, Object>>(
+      context: context,
+      builder: (context) => SimpleDialog(
+        title: const Text('View'),
+        children: [
+          for (final (label, scale) in const [('Blocks: normal', 1.0), ('Blocks: large', 1.5), ('Blocks: extra large', 2.0)])
+            SimpleDialogOption(onPressed: () => Navigator.pop(context, {'blockScale': scale}), child: Text(label)),
+          SimpleDialogOption(onPressed: () => Navigator.pop(context, {'cleanUp': true}), child: const Text('Tidy up scripts')),
+        ],
+      ),
+    );
+    if (choice == null) return;
+    await _snap.call('setView', choice);
+  }
+
+  Future<void> _pickExample() async {
+    setState(() => _moreOpen = false);
+    final chosen = await showDialog<LibraryExample>(
+      context: context,
+      builder: (context) => const ExamplesDialog(),
+    );
+    if (chosen == null || !await _mayLeaveProject()) return;
+    final result = await _snap.call('openExample', {
+      'title': chosen.title,
+      'spec': chosen.spec,
+      'number': chosen.number,
+      'blocks': chosen.blocks,
+      'libraries': _builtIn,
+    });
+    await _switchedTo(null);
+    _reportFailed(result);
+  }
+
   // Libraries
 
   Future<void> _importLibrary() async {
@@ -441,6 +480,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   child: MoreMenu(
                     onImportLibrary: () => _run(_importLibrary),
                     onImportProject: () => _run(_importProject),
+                    onExamples: () => _run(_pickExample),
+                    onView: () => _run(_viewOptions),
                     onProjects: () => setState(() {
                       _moreOpen = false;
                       _projectsOpen = true;
@@ -464,7 +505,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         // the page back for seconds on Android, so there is none here.
         if (_startError case final error?)
           ColoredBox(
-            color: const Color(0xFF2F2F33),
+            color: const Color(0xFF14171D),
             child: Center(
               child: Text('Snap App could not start.\n$error', textAlign: TextAlign.center),
             ),

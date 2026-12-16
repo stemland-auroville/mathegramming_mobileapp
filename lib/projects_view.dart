@@ -25,7 +25,7 @@ class ProjectsView extends StatelessWidget {
   Widget build(BuildContext context) {
     final projects = store.projects;
     return ColoredBox(
-      color: const Color(0xFF1B1B1F),
+      color: const Color(0xFF0E1116),
       child: Padding(
         padding: EdgeInsets.fromLTRB(16, 16, 16 + MediaQuery.viewPaddingOf(context).right, 0),
         child: Column(
@@ -41,14 +41,14 @@ class ProjectsView extends StatelessWidget {
                 ),
                 OutlinedButton(
                   onPressed: onImport,
-                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFE6E0E9)),
+                  style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFE8EBF2)),
                   child: const Text('Import project'),
                 ),
                 FilledButton(
                   onPressed: onNew,
                   style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFD0BCFF),
-                    foregroundColor: const Color(0xFF21005D),
+                    backgroundColor: const Color(0xFF8FB0FF),
+                    foregroundColor: const Color(0xFF0B1B3F),
                   ),
                   child: const Text('New project'),
                 ),
@@ -56,8 +56,8 @@ class ProjectsView extends StatelessWidget {
                   onPressed: onClose,
                   tooltip: 'Back to working screen',
                   style: IconButton.styleFrom(
-                    backgroundColor: const Color(0xFF2B2930),
-                    foregroundColor: const Color(0xFFE6E0E9),
+                    backgroundColor: const Color(0xFF181C24),
+                    foregroundColor: const Color(0xFFE8EBF2),
                   ),
                   icon: const Icon(Icons.close),
                 ),
@@ -69,7 +69,7 @@ class ProjectsView extends StatelessWidget {
                   ? const Center(
                       child: Text(
                         'Projects you save will show up here.',
-                        style: TextStyle(color: Color(0xFFCAC4D0)),
+                        style: TextStyle(color: Color(0xFF9AA4B5)),
                       ),
                     )
                   : GridView.builder(
@@ -94,10 +94,10 @@ class ProjectsView extends StatelessWidget {
     final open = project.id == openId;
     final edited = 'Edited ${dayLabel(project.edited, DateTime.now())}';
     return Material(
-      color: const Color(0xFF2B2930),
+      color: const Color(0xFF181C24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
-        side: open ? const BorderSide(color: Color(0xFFD0BCFF), width: 2) : BorderSide.none,
+        side: open ? const BorderSide(color: Color(0xFF8FB0FF), width: 2) : BorderSide.none,
       ),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -128,7 +128,7 @@ class ProjectsView extends StatelessWidget {
                           open ? 'Open now' : edited,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12, color: Color(0xFFCAC4D0)),
+                          style: const TextStyle(fontSize: 12, color: Color(0xFF9AA4B5)),
                         ),
                       ],
                     ),
@@ -136,7 +136,7 @@ class ProjectsView extends StatelessWidget {
                   IconButton(
                     onPressed: () => onDelete(project),
                     tooltip: 'Delete ${project.name}',
-                    icon: const Icon(Icons.delete_outline, size: 20, color: Color(0xFFCAC4D0)),
+                    icon: const Icon(Icons.delete_outline, size: 20, color: Color(0xFF9AA4B5)),
                   ),
                 ],
               ),
