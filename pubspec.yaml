@@ -1,0 +1,29 @@
+name: snapapp
+description: "Snap! visual programming on phones and tablets."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  file_picker: ^13.6.3
+  flutter:
+    sdk: flutter
+  path_provider: ^2.1.6
+  webview_flutter: ^4.14.1
+  webview_flutter_android: ^4.14.1
+  webview_flutter_wkwebview: ^3.26.2
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/libraries/
+    - assets/snap/
+    - assets/snap/src/
+    - assets/snap/libraries/

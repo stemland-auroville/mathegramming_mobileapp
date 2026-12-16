@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Snap App</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="stylesheet" href="editor.css">
+<script src="src/morphic.js"></script>
+<script src="src/symbols.js"></script>
+<script src="src/widgets.js"></script>
+<script src="src/blocks.js"></script>
+<script src="src/threads.js"></script>
+<script src="src/objects.js"></script>
+<script src="src/scenes.js"></script>
+<script src="src/gui.js"></script>
+<script src="src/paint.js"></script>
+<script src="src/lists.js"></script>
+<script src="src/byob.js"></script>
+<script src="src/tables.js"></script>
+<script src="src/sketch.js"></script>
+<script src="src/video.js"></script>
+<script src="src/maps.js"></script>
+<script src="src/extensions.js"></script>
+<script src="src/xml.js"></script>
+<script src="src/store.js"></script>
+<script src="src/locale.js"></script>
+<script src="src/cloud.js"></script>
+<script src="src/api.js"></script>
+<script src="src/embroider.js"></script>
+<script src="src/sha512.js"></script>
+<script src="src/FileSaver.min.js"></script>
+<script src="src/santa.js"></script>
+<script src="library_loader.js"></script>
+<script src="editor.js"></script>
+</head>
+<body class="view-work">
+<canvas id="world" tabindex="1"></canvas>
+
+<div id="work" class="layer">
+  <div id="title"><b id="name">Untitled</b><span id="saved">Not saved</span></div>
+  <div id="actions">
+    <button id="save"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h8V3"/><path d="M8 21v-7h8v7"/></svg>Save</button>
+    <button id="export"><svg viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 14v7h14v-7"/></svg>Export</button>
+  </div>
+  <div id="zoom" role="group" aria-label="Zoom">
+    <button id="zoomOut" aria-label="Zoom out"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+    <span id="zoomLabel">100%</span>
+    <button id="zoomIn" aria-label="Zoom in"><svg viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg></button>
+    <button id="zoomFit" aria-label="Fit all blocks"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+  </div>
+
+  <div id="loading" role="status"><i></i><span></span></div>
+
+  <section id="panel" aria-label="Block picker" hidden>
+    <header id="tabs"></header>
+    <div id="blocks"></div>
+  </section>
+
+  <div id="bin" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></div>
+  <div id="hint" class="pill">Drag onto the bin to delete it</div>
+</div>
+
+<div id="output" class="layer">
+  <div id="status"><i></i><span>Stopped</span></div>
+  <button id="closeOutput" aria-label="Back to working screen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+
+<div id="toast" class="pill" role="status"><span></span><button id="undo">Undo</button></div>
+<div id="ghost"></div>
+<div id="boot" role="status">Opening…</div>
+</body>
+</html>

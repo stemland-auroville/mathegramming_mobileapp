@@ -1,1 +1,28 @@
-# snap-mobile-app
+# Snap App
+
+Snap! 12.4.5 for phones and tablets, in landscape. A Flutter app with a native
+navigation rail around a web view that runs an unmodified copy of Snap!.
+
+| Path | What it is |
+|---|---|
+| `lib/` | Rail, More menu, My Projects, saving, import and export |
+| `assets/snap/editor.js`, `.html`, `.css` | Block panel, touch handling, stage view |
+| `assets/snap/library_loader.js` | Loads the scripts of library blocks in the background |
+| `assets/snap/src/` | Snap! 12.4.5, unchanged |
+| `assets/libraries/` | Libraries built into the app: drop in an `.xml` file |
+
+## Run
+
+    flutter run
+
+`flutter build ios --simulator` fails with Flutter 3.44.3 and Xcode 27.2, which
+disagree about checking two architectures at once. `flutter run` is not affected.
+
+## Not included
+
+Snap!'s help pictures, example projects, costumes and sounds, and the hardware
+and music libraries that keep scripts in their own folders (such as TuneScope).
+
+## License
+
+Snap! is licensed under the GNU AGPL 3.0, see `assets/snap/LICENSE`.
