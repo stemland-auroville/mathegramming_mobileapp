@@ -19,11 +19,11 @@ void main() {
       thumbnail: Uint8List.fromList([1, 2]),
     );
     await store.setLastProject(id);
-    await store.setSplit(0.5);
+    await store.setPanelWidth(0.5);
 
     store = await Store.openAt(folder);
     expect(store.lastProjectId, id);
-    expect(store.split, 0.5);
+    expect(store.panelWidth, 0.5);
     expect(store.projects.single.name, 'Spiral');
     expect(await store.readProject(id), '<project a="é"/>');
     expect(store.freeName('spiral'), 'spiral 2');
@@ -56,6 +56,30 @@ void main() {
     expect((await store.readDraft())!.xml, '<project/>');
     await store.clearDraft();
     expect(await store.readDraft(), isNull);
+  });
+
+  test('a library is stored once and put back into each project', () async {
+    var store = await Store.openAt(folder);
+    await store.saveShared('a1-b2', r'<block $1 é/>');
+    await store.saveShared('old', '<old/>');
+    const xml = '<project><blocks><!--shared:a1-b2--><mine/></blocks></project>';
+    const complete = r'<project><blocks><block $1 é/><mine/></blocks></project>';
+    final one = await store.saveProject(name: 'One', xml: xml);
+    final two = await store.saveProject(name: 'Two', xml: xml);
+
+    store = await Store.openAt(folder); // also clears what nothing uses
+    expect(await store.hasShared('old'), isFalse);
+    expect(await store.readProject(one), complete);
+    await store.deleteProject(one);
+    expect(await store.readProject(two), complete);
+
+    // a draft alone also keeps its library
+    await store.saveDraft(const Draft(projectId: null, name: 'A', xml: xml));
+    await store.deleteProject(two);
+    await store.saveShared('other', '<other/>');
+    store = await Store.openAt(folder);
+    expect(await store.hasShared('other'), isFalse);
+    expect((await store.readDraft())!.xml, complete);
   });
 
   test('day labels', () {

@@ -8,8 +8,11 @@ navigation rail around a web view that runs an unmodified copy of Snap!.
 | `lib/` | Rail, More menu, My Projects, saving, import and export |
 | `assets/snap/editor.js`, `.html`, `.css` | Block panel, touch handling, stage view |
 | `assets/snap/canvas_setup.js` | Keeps Snap!'s canvases in main memory, so they never turn blank |
+| `assets/snap/gesture_layer.js` | Smooth panning and pinch zoom |
+| `assets/snap/project_saver.js` | Saves projects in small steps, and library blocks only once |
 | `assets/snap/library_loader.js` | Loads the scripts of library blocks in the background |
 | `assets/snap/src/` | Snap! 12.4.5, unchanged |
+| `android/.../AssetWebViewClient.kt` | Serves Snap! to the web view on Android 8 and later; elsewhere `lib/snap_server.dart` does |
 | `assets/libraries/` | Libraries built into the app: drop in an `.xml` file |
 
 ## Run

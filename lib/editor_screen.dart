@@ -7,7 +7,6 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
-import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import 'built_in_libraries.dart';
 import 'dialogs.dart';
@@ -15,22 +14,22 @@ import 'more_menu.dart';
 import 'projects_view.dart';
 import 'rail.dart';
 import 'snap_bridge.dart';
-import 'snap_server.dart';
+import 'snap_page.dart';
+import 'startup.dart';
 import 'store.dart';
 
-const _webViewChannel = MethodChannel('org.stemland.snapapp/web_view');
-
 class EditorScreen extends StatefulWidget {
-  const EditorScreen({super.key});
+  const EditorScreen({super.key, required this.startup});
+
+  final Startup startup;
 
   @override
   State<EditorScreen> createState() => _EditorScreenState();
 }
 
 class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver {
-  final _server = SnapServer();
-  final _web = WebViewController();
-  late final _snap = SnapBridge(_web, _onMessage);
+  late final SnapPage _page = widget.startup.page;
+  late final SnapBridge _snap = _page.bridge;
   late final Store _store;
   late final List<Library> _builtIn;
 
@@ -50,42 +49,17 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _server.close();
+    _page.close();
     super.dispose();
   }
 
   Future<void> _start() async {
     try {
-      _store = await Store.open();
-      _builtIn = await loadBuiltInLibraries();
-      await _server.ensureRunning();
-      await _web.setJavaScriptMode(JavaScriptMode.unrestricted);
-      await _web.setBackgroundColor(const Color(0xFF2F2F33));
-      await _web.setOverScrollMode(WebViewOverScrollMode.never);
-      await _web.enableZoom(false);
-      if (_web.platform case final AndroidWebViewController android) {
-        await android.setTextZoom(100);
-        await android.setMediaPlaybackRequiresUserGesture(false);
-      }
-      await _web.addJavaScriptChannel(
-        'Native',
-        onMessageReceived: (message) => _snap.receive(message.message),
-      );
-      await _web.setNavigationDelegate(
-        NavigationDelegate(
-          // the editor is one page: nothing else may replace it
-          onNavigationRequest: (request) =>
-              Uri.tryParse(request.url)?.authority == _server.editorUrl.authority
-              ? NavigationDecision.navigate
-              : NavigationDecision.prevent,
-          onWebResourceError: (error) {
-            if (error.errorType == WebResourceErrorType.webContentProcessTerminated) {
-              _reload();
-            }
-          },
-        ),
-      );
-      await _web.loadRequest(_server.editorUrl);
+      final (store, builtIn) = await widget.startup.data;
+      _store = store;
+      _builtIn = builtIn;
+      _page.listen(_onMessage);
+      await _page.loading;
     } catch (error) {
       setState(() => _startError = '$error');
     }
@@ -94,15 +68,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   /// iOS can stop the page while the app is in the background. Unsaved work
   /// comes back from the draft.
   Future<void> _reload() async {
-    _snap.reset();
     setState(() => _ready = false);
-    await _server.ensureRunning();
-    await _web.loadRequest(_server.editorUrl);
+    await _page.reload();
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _ready) _server.ensureRunning();
+    if (state == AppLifecycleState.resumed && _ready) _page.resume();
   }
 
   @override
@@ -132,26 +104,20 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         _keyboard = _right = 0; // a new page knows nothing yet
         _sendMetrics();
         _run(_restore);
+      case 'gone':
+        _reload();
       case 'state':
         setState(() => _editor = EditorState.from(message));
       case 'save':
         _run(_save);
       case 'export':
         _run(_export);
-      case 'split':
-        unawaited(_store.setSplit((message['value'] as num?)?.toDouble()));
+      case 'panelWidth':
+        unawaited(_store.setPanelWidth((message['value'] as num?)?.toDouble()));
       case 'haptic':
         HapticFeedback.mediumImpact();
       case 'draft':
-        unawaited(
-          _store.saveDraft(
-            Draft(
-              projectId: _projectId,
-              name: message['name'] as String? ?? '',
-              xml: message['xml'] as String,
-            ),
-          ),
-        );
+        unawaited(_saveDraft(message));
       case 'makeVariable':
         _run(_makeVariable);
       case 'deleteVariable':
@@ -179,9 +145,45 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   // Projects
 
+  /// What to store for [project]: its library blocks are kept apart, and only
+  /// have to be fetched if they are not on this device yet.
+  Future<String> _xmlToStore(Map<String, dynamic> project) async {
+    final hash = project['shared'] as String?;
+    if (hash != null && !await _store.hasShared(hash)) {
+      final part = await _snap.call('getShared', {'hash': hash});
+      final text = part?['text'] as String?;
+      if (text == null) {
+        return (await _snap.call('getProject', {'complete': true}))!['xml'] as String;
+      }
+      await _store.saveShared(hash, text);
+    }
+    return project['xml'] as String;
+  }
+
+  /// Counts saves and switches, after which an older draft is out of date.
+  int _draftEra = 0;
+
+  Future<void> _saveDraft(Map<String, dynamic> message) async {
+    final era = _draftEra, projectId = _projectId;
+    try {
+      final xml = await _xmlToStore(message);
+      if (era != _draftEra) return;
+      await _store.saveDraft(
+        Draft(projectId: projectId, name: message['name'] as String? ?? '', xml: xml),
+      );
+    } catch (error) {
+      debugPrint('draft failed: $error');
+    }
+  }
+
+  Future<void> _clearDraft() {
+    _draftEra++;
+    return _store.clearDraft();
+  }
+
   Future<void> _restore() async {
     try {
-      await _snap.call('setSplit', {'value': _store.split});
+      await _snap.call('setPanelWidth', {'value': _store.panelWidth});
       final draft = await _store.readDraft();
       final last = _store.project(_store.lastProjectId);
       if (draft != null) {
@@ -228,7 +230,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   Future<void> _switchedTo(String? id) async {
     _projectId = id;
-    await _store.clearDraft();
+    await _clearDraft();
     await _store.setLastProject(id);
     setState(() => _projectsOpen = false);
   }
@@ -250,10 +252,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     _projectId = await _store.saveProject(
       id: _projectId,
       name: project['name'] as String,
-      xml: project['xml'] as String,
+      xml: await _xmlToStore(project),
       thumbnail: UriData.parse(project['thumbnail'] as String).contentAsBytes(),
     );
-    await _store.clearDraft();
+    await _clearDraft();
     await _store.setLastProject(_projectId);
     await _snap.call('markSaved', {'version': project['version']});
     _toast('Saved to My Projects');
@@ -261,7 +263,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   Future<void> _export() async {
-    final project = (await _snap.call('getProject'))!;
+    final project = (await _snap.call('getProject', {'complete': true}))!;
     final name = (project['name'] as String? ?? '').replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
     final saved = await FilePicker.saveFile(
       fileName: '${name.isEmpty ? 'Untitled' : name}.xml',
@@ -377,14 +379,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   // Layout
 
-  /// Android opens the on-screen keyboard only for a web view that has the
-  /// focus, and Snap! handles touch in a way that does not give it the focus.
-  void _focusWebView() {
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      _webViewChannel.invokeMethod<void>('focus');
-    }
-  }
-
   void _editorAction(String method) {
     if (!_ready) return;
     setState(() {
@@ -473,19 +467,24 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       fit: StackFit.expand,
       children: [
         Listener(
-          onPointerDown: (_) => _focusWebView(),
+          onPointerDown: (_) => _page.focus(),
           child: WebViewWidget(
-            controller: _web,
+            controller: _page.web,
             gestureRecognizers: {Factory(EagerGestureRecognizer.new)},
           ),
         ),
-        // The page says "Opening…" itself. An animation above a web view can hold
-        // the page back for seconds on Android, so there is none here.
-        if (_startError case final error?)
+        // Hides the web view until it has something to show: Android draws an
+        // empty one in white. No animation here, as one above a web view can
+        // hold the page back for seconds.
+        if (!_ready)
           ColoredBox(
             color: const Color(0xFF2F2F33),
             child: Center(
-              child: Text('Snap App could not start.\n$error', textAlign: TextAlign.center),
+              child: Text(
+                _startError == null ? 'Opening…' : 'Snap App could not start.\n$_startError',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 13, color: Color(0xFFCAC4D0)),
+              ),
             ),
           ),
         if (_projectsOpen)

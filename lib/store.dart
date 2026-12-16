@@ -35,7 +35,7 @@ class Store {
 
   static Future<Store> openAt(Directory root) async {
     final store = Store(root);
-    for (final folder in ['projects', 'libraries']) {
+    for (final folder in const ['projects', 'libraries', 'shared']) {
       await Directory('${root.path}/$folder').create(recursive: true);
     }
     final file = File('${root.path}/index.json');
@@ -45,6 +45,11 @@ class Store {
       } on FormatException {
         store._index = {};
       }
+    }
+    try {
+      await store._tidy();
+    } on FileSystemException {
+      // it only frees space, so it can wait until the next start
     }
     return store;
   }
@@ -67,7 +72,8 @@ class Store {
 
   File thumbnail(String id) => File('${_root.path}/projects/$id.png');
 
-  Future<String> readProject(String id) => File('${_root.path}/projects/$id.xml').readAsString();
+  Future<String> readProject(String id) async =>
+      _complete(await File('${_root.path}/projects/$id.xml').readAsString());
 
   /// Saves over project [id], or as a new project. Returns the id.
   Future<String> saveProject({
@@ -108,11 +114,11 @@ class Store {
     await _writeIndex();
   }
 
-  /// The working screen's share of the width, or null if it has all of it.
-  double? get split => (_index['split'] as num?)?.toDouble();
+  /// The block panel's share of the width, or null until the user picks one.
+  double? get panelWidth => (_index['panelWidth'] as num?)?.toDouble();
 
-  Future<void> setSplit(double? value) async {
-    _index['split'] = value;
+  Future<void> setPanelWidth(double? value) async {
+    _index['panelWidth'] = value;
     await _writeIndex();
   }
 
@@ -157,14 +163,64 @@ class Store {
       return Draft(
         projectId: data['id'] as String?,
         name: data['name'] as String,
-        xml: data['xml'] as String,
+        xml: await _complete(data['xml'] as String),
       );
     } on FormatException {
+      return null;
+    } on FileSystemException {
       return null;
     }
   }
 
   Future<void> clearDraft() => _delete('draft.json');
+
+  // Shared parts: library blocks that projects have in common, stored once.
+  // A project has a marker in their place, see assets/snap/project_saver.js.
+
+  static final _marker = RegExp('<!--shared:([0-9a-z-]+)-->');
+
+  File _shared(String hash) => File('${_root.path}/shared/$hash.xml');
+
+  Future<bool> hasShared(String hash) => _shared(hash).exists();
+
+  Future<void> saveShared(String hash, String text) =>
+      _write('shared/$hash.xml', utf8.encode(text));
+
+  /// [xml] with the shared part back in its place.
+  Future<String> _complete(String xml) async {
+    final marker = _marker.firstMatch(xml);
+    if (marker == null) return xml;
+    final text = await _shared(marker[1]!).readAsString();
+    return xml.replaceRange(marker.start, marker.end, text);
+  }
+
+  /// Deletes shared parts that no project or draft uses any more.
+  Future<void> _tidy() async {
+    // and half-written files, from when the phone closed the app while saving
+    await for (final file in _root.list(recursive: true)) {
+      if (file is File && file.path.endsWith('.tmp')) await file.delete();
+    }
+    final unused = {
+      await for (final file in Directory('${_root.path}/shared').list())
+        if (file is File) file.path.split('/').last: file,
+    };
+    if (unused.length < 2) return; // the one in use, most likely
+    // looks in all files, also those the index does not know
+    await for (final file in Directory('${_root.path}/projects').list()) {
+      if (file is File && file.path.endsWith('.xml')) {
+        final hash = _marker.firstMatch(await file.readAsString())?[1];
+        unused.remove('$hash.xml');
+      }
+    }
+    final draft = File('${_root.path}/draft.json');
+    if (await draft.exists()) {
+      final hash = _marker.firstMatch(await draft.readAsString())?[1];
+      unused.remove('$hash.xml');
+    }
+    for (final file in unused.values) {
+      await file.delete();
+    }
+  }
 
   // Files
 

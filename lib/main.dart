@@ -2,19 +2,24 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'editor_screen.dart';
+import 'startup.dart';
 
-Future<void> main() async {
+void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  await SystemChrome.setPreferredOrientations([
+  final startup = Startup.begin();
+  // the app manifests already ask for this: no need to wait for it
+  SystemChrome.setPreferredOrientations([
     DeviceOrientation.landscapeLeft,
     DeviceOrientation.landscapeRight,
   ]);
-  await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-  runApp(const SnapApp());
+  SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  runApp(SnapApp(startup: startup));
 }
 
 class SnapApp extends StatelessWidget {
-  const SnapApp({super.key});
+  const SnapApp({super.key, required this.startup});
+
+  final Startup startup;
 
   @override
   Widget build(BuildContext context) {
@@ -28,7 +33,7 @@ class SnapApp extends StatelessWidget {
         ),
         scaffoldBackgroundColor: const Color(0xFF141218),
       ),
-      home: const EditorScreen(),
+      home: EditorScreen(startup: startup),
     );
   }
 }

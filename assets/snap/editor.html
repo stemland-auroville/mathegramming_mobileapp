@@ -32,6 +32,8 @@
 <script src="src/FileSaver.min.js"></script>
 <script src="src/santa.js"></script>
 <script src="library_loader.js"></script>
+<script src="gesture_layer.js"></script>
+<script src="project_saver.js"></script>
 <script src="editor.js"></script>
 </head>
 <body class="view-work">
@@ -56,6 +58,7 @@
     <header id="tabs"></header>
     <div id="blocks"></div>
   </section>
+  <div id="grip" role="slider" aria-label="Width of the block panel" aria-valuemin="0" aria-valuemax="100"></div>
 
   <div id="bin" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg></div>
   <div id="hint" class="pill">Drag onto the bin to delete it</div>
@@ -66,10 +69,9 @@
   <button id="closeOutput" aria-label="Back to working screen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
 </div>
 
-<div id="split" role="slider" aria-label="Width of the working screen" aria-valuemin="0" aria-valuemax="100"><i><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></i></div>
-
 <div id="toast" class="pill" role="status"><span></span><button id="undo">Undo</button></div>
 <div id="ghost"></div>
 <div id="boot" role="status">Opening…</div>
+<script>SnapApp.start();</script>
 </body>
 </html>

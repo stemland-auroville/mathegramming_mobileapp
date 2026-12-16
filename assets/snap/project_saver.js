@@ -1,0 +1,129 @@
+/*
+    Turns the open project into text without freezing the screen, and keeps the
+    blocks of libraries apart.
+
+    A library can be hundreds of KB, and is the same in every project that uses
+    it. So its blocks are written as one shared part, which the app stores once.
+    The project only holds a marker in their place. An exported file has no
+    marker: it is a normal, complete Snap! project.
+*/
+'use strict';
+
+var ProjectSaver = (function () {
+    const MIN_SHARED = 20000; // characters; less is not worth a file of its own
+    let last = {hash: null, text: ''};
+
+    function marker(hash) {
+        return '<!--shared:' + hash + '-->';
+    }
+
+    function wait() {
+        return new Promise(resolve => setTimeout(resolve, 0));
+    }
+
+    // two 53 bit hashes (cyrb53), fed piece by piece
+    function newHash() {
+        const parts = [0, 1].map(seed => [0xdeadbeef ^ seed, 0x41c6ce57 ^ seed]);
+        return {
+            add(text) {
+                parts.forEach(part => {
+                    let [a, b] = part;
+                    for (let i = 0; i < text.length; i += 1) {
+                        const code = text.charCodeAt(i);
+                        a = Math.imul(a ^ code, 2654435761);
+                        b = Math.imul(b ^ code, 1597334677);
+                    }
+                    part[0] = a;
+                    part[1] = b;
+                });
+            },
+            toString() {
+                return parts.map(([a, b]) => {
+                    a = Math.imul(a ^ (a >>> 16), 2246822507) ^
+                        Math.imul(b ^ (b >>> 13), 3266489909);
+                    b = Math.imul(b ^ (b >>> 16), 2246822507) ^
+                        Math.imul(a ^ (a >>> 13), 3266489909);
+                    return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+                }).join('-');
+            }
+        };
+    }
+
+    // all at once, the way Snap! does it
+    function wholeProject(ide) {
+        ide.scene.captureGlobalSettings();
+        try {
+            return ide.serializer.serialize(new Project(ide.scenes, ide.scene));
+        } finally {
+            ide.scene.applyGlobalSettings();
+        }
+    }
+
+    /*
+        One block definition as text, or null if it shares an object with other
+        parts of the project: those need Snap's own numbering, from one go.
+        The list of a block's own variables has a number that nothing refers to.
+    */
+    function definitionText(serializer, definition) {
+        const text = serializer.serialize(definition)
+            .replace(/(<variables><list[^>]*?) id="\d+"/, '$1');
+        return /<ref | id="| mediaID="/.test(text) ? null : text;
+    }
+
+    /*
+        Answers {xml, shared}: shared is the hash of the shared part, or null if
+        xml is complete. budget is how many ms to work before letting the screen
+        update. Answers null if the project changed meanwhile.
+    */
+    async function save(ide, budget) {
+        const version = ide.version, scene = ide.scene,
+            definitions = scene.stage.globalBlocks.slice(),
+            serializer = new SnapSerializer(),
+            texts = [], hash = newHash();
+        let sharedCount = 0, sharedSize = 0, end = performance.now() + budget;
+
+        for (const definition of definitions) {
+            const text = definitionText(serializer, definition);
+            if (text === null) {return {xml: wholeProject(ide), shared: null}; }
+            // libraries come first, as they are added to a project when it starts
+            if (sharedCount === texts.length &&
+                    SpriteMorph.prototype.customCategories.has(definition.category)) {
+                sharedCount += 1;
+                sharedSize += text.length;
+                hash.add(text);
+            }
+            texts.push(text);
+            if (performance.now() > end) {
+                await wait();
+                if (ide.version !== version || ide.scene !== scene) {return null; }
+                end = performance.now() + budget;
+            }
+        }
+
+        const share = sharedSize >= MIN_SHARED, id = share ? hash.toString() : null;
+        definitions.forEach((definition, index) => {
+            const text = !share || index >= sharedCount ? texts[index]
+                : index === 0 ? marker(id) : '';
+            Object.defineProperty(definition, 'toXML', { // for the next line only
+                value: () => text, configurable: true, enumerable: false
+            });
+        });
+        try {
+            const xml = wholeProject(ide);
+            if (share) {
+                last = {hash: id, text: texts.slice(0, sharedCount).join('')};
+            }
+            return {xml: xml, shared: id};
+        } finally {
+            definitions.forEach(definition => {delete definition.toXML; });
+        }
+    }
+
+    return {
+        save: save,
+        wholeProject: wholeProject,
+
+        // the app asks for a shared part only if it does not have it yet
+        sharedText: hash => last.hash === hash ? last.text : null
+    };
+}());

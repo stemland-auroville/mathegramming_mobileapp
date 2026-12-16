@@ -14,7 +14,7 @@ var SnapApp = (function () {
     const ROSE = new Color(255, 92, 122); // every library: #ff5c7a
     const SCALE = 1.2;                    // size of blocks in the working area at 100%
     const MIN_ZOOM = 0.4, MAX_ZOOM = 2;
-    const MIN_WORK = 250, MIN_OUTPUT = 200; // px, for the split
+    const MIN_PANEL = 250, DEFAULT_PANEL = 392, MIN_WORK = 210; // px
     const HOLD_MS = 400, SLOP = 8;
     const CATEGORIES = [
         ['motion', 'Motion', '#4a6cd4', '#fff'],
@@ -31,10 +31,10 @@ var SnapApp = (function () {
     let ide, view = 'work', zoom = 1,
         panelOpen = false, panelFull = false, category = 'motion', panelDirty = true,
         hasFile = false, undoTarget = null, toastTimer = 0,
-        lastState = '', lastPoll = 0, draftVersion = 0, changedAt = 0,
+        lastState = '', lastPoll = 0, draftVersion = 0, changedAt = 0, isDrafting = false,
         keyboardHeight = 0,
-        split = null, splitClosed = false, safeRight = 0;
-    const libraryCategories = new Map();
+        panelShare = null, // of the width, or null until the user picks one
+        safeRight = 0;
 
     function post(message) {
         if (window.Native) {
@@ -77,7 +77,8 @@ var SnapApp = (function () {
         });
         const editor = this.spriteEditor, stage = this.stage;
         if (!editor || !stage) {return; }
-        layoutSplit();
+        endGesture();
+        layoutPanel();
         if (view === 'output') {
             editor.hide();
             stage.setScale(Math.max(0.1, Math.min(
@@ -86,22 +87,17 @@ var SnapApp = (function () {
             )));
             stage.setCenter(this.center());
         } else {
-            const left = panelInset() / ZOOM, right = workRight() / ZOOM;
-            editor.isVisible = right > 0;
+            const left = panelInset() / ZOOM;
+            editor.show();
             // room to pan the last block across the whole view
             editor.growth = new Point(
-                Math.max(0, right - left - 80),
+                Math.max(0, this.width() - left - 80),
                 Math.max(0, this.height() - 80)
             );
             editor.setPosition(new Point(left, 0));
-            editor.setExtent(new Point(Math.max(1, right - left), this.height()));
-            if (isSplit()) {
-                placeStageBeside(stage);
-            } else {
-                // out of sight, yet "visible", so programs behave as usual
-                stage.setPosition(new Point(this.width() + 1000, 0));
-            }
-            this.color = isSplit() ? this.appModeColor : this.backgroundColor;
+            editor.setExtent(new Point(this.width() - left, this.height()));
+            // out of sight, yet "visible", so programs behave as usual
+            stage.setPosition(new Point(this.width() + 1000, 0));
         }
         this.changed();
     };
@@ -186,97 +182,67 @@ var SnapApp = (function () {
     // Zoom and pan -------------------------------------------------------
 
     function panelInset() {
-        return panelOpen && !panelFull ? $('panel').offsetWidth : 0;
+        return panelOpen && !panelCovers() ? panelWidth() : 0;
     }
 
-    // Split --------------------------------------------------------------
-
-    /*
-        The working screen can be made narrower, with the output beside it.
-        split is the working screen's share of the width, or null for all of it.
-        While the block panel is open, the working screen has the full width.
-    */
-    function isSplit() {
-        return view === 'work' && split !== null && !panelOpen;
-    }
-
-    function workRight() {
+    function panelWidth() {
         const width = window.innerWidth;
-        if (!isSplit()) {return width; }
-        return splitClosed ? 0 : Math.round(Math.max(
-            MIN_WORK, Math.min(width - MIN_OUTPUT, split * width)
-        ));
+        if (panelFull) {return width; }
+        return Math.round(Math.max(MIN_PANEL, Math.min(
+            width, panelShare === null ? Math.max(width / 2, DEFAULT_PANEL) : panelShare * width
+        )));
     }
 
-    function layoutSplit() {
-        const on = isSplit(), right = workRight(), body = document.body.classList,
-            handle = $('split');
-        body.toggle('split', on);
-        body.toggle('split-closed', on && splitClosed);
-        body.toggle('narrow', on && right < 380);
-        body.toggle('panel', panelOpen);
-        $('work').style.width = on ? right + 'px' : '';
-        $('output').style.left = on ? right + 'px' : '';
-        handle.style.left = (
-            !on ? right - 20 - safeRight : splitClosed ? 20 : right
-        ) + 'px';
-        handle.setAttribute('aria-valuenow', Math.round(100 * right / window.innerWidth));
+    // too little of the working screen is left to drop a block on
+    function panelCovers() {
+        return window.innerWidth - panelWidth() < MIN_WORK;
     }
 
-    // below the "Running" label, as large as fits
-    function placeStageBeside(stage) {
-        const left = splitClosed ? 44 : workRight() + 14,
-            right = window.innerWidth - 14 - safeRight,
-            top = 52, bottom = window.innerHeight - 10;
-        stage.setScale(Math.max(0.1, Math.min(
-            (right - left) / stage.dimensions.x,
-            (bottom - top) / stage.dimensions.y
-        )) / ZOOM);
-        stage.setCenter(new Point((left + right) / 2, (top + bottom) / 2).divideBy(ZOOM));
+    function layoutPanel() {
+        const panel = $('panel'), grip = $('grip'), width = panelWidth(),
+            wide = panelFull || width >= 790;
+        panel.style.width = width + 'px';
+        panel.style.setProperty('--cols', Math.max(3, Math.floor((width - 8) / 76)));
+        panel.classList.toggle('full', panelFull);
+        panel.classList.toggle('wide', wide);
+        grip.style.left = Math.min(width, window.innerWidth - safeRight - 12) + 'px';
+        grip.setAttribute('aria-valuenow', Math.round(100 * width / window.innerWidth));
+        document.body.classList.toggle('covered', panelOpen && panelCovers());
     }
 
-    function enableSplitHandle() {
-        const handle = $('split').firstElementChild;
+    function enablePanelGrip() {
+        const grip = $('grip');
         let drag = null, frame = 0;
 
-        handle.addEventListener('pointerdown', event => {
+        grip.addEventListener('pointerdown', event => {
             if (drag) {return; }
             world.stopEditing();
-            drag = {
-                id: event.pointerId, start: event.clientX, moved: false,
-                grip: event.clientX - $('split').offsetLeft - 22
-            };
-            handle.setPointerCapture(event.pointerId);
+            drag = {id: event.pointerId, offset: event.clientX - grip.offsetLeft - 7};
+            grip.setPointerCapture(event.pointerId);
         });
-        handle.addEventListener('pointermove', event => {
+        grip.addEventListener('pointermove', event => {
             if (!drag || event.pointerId !== drag.id) {return; }
-            if (!drag.moved && Math.abs(event.clientX - drag.start) < SLOP) {return; }
-            drag.moved = true;
-            const x = event.clientX - drag.grip, width = window.innerWidth;
-            splitClosed = x < MIN_WORK / 2;
-            if (x > width - MIN_OUTPUT * 0.6 - safeRight) {
-                split = null;
-            } else {
-                split = Math.max(MIN_WORK, Math.min(width - MIN_OUTPUT, x)) / width;
-            }
+            const x = event.clientX - drag.offset, width = window.innerWidth;
+            panelFull = x > width - 40 - safeRight;
+            if (!panelFull) {panelShare = Math.max(MIN_PANEL, x) / width; }
             cancelAnimationFrame(frame);
             frame = requestAnimationFrame(() => ide.fixLayout());
         });
         const end = event => {
             if (!drag || event.pointerId !== drag.id) {return; }
-            if (!drag.moved && event.type === 'pointerup') { // a tap
-                if (split === null) {
-                    split = 0.5;
-                }
-                splitClosed = false;
-            }
             drag = null;
             cancelAnimationFrame(frame);
-            ide.fixLayout();
-            post({type: 'split', value: split});
+            const top = $('blocks').scrollTop;
+            setPanel(true, panelFull);
+            $('blocks').scrollTop = top;
+            savePanelWidth();
         };
-        handle.addEventListener('pointerup', end);
-        handle.addEventListener('pointercancel', end);
+        grip.addEventListener('pointerup', end);
+        grip.addEventListener('pointercancel', end);
+    }
+
+    function savePanelWidth() {
+        post({type: 'panelWidth', value: panelFull ? 1 : panelShare});
     }
 
     function applyZoom(factor) {
@@ -285,15 +251,18 @@ var SnapApp = (function () {
     }
 
     function setZoom(factor, clientX, clientY) {
-        const frame = ide.spriteEditor, contents = frame.contents,
-            x = clientX ?? (panelInset() + workRight()) / 2,
+        endGesture();
+        const frame = ide.spriteEditor,
+            // Snap! trims empty space off the contents, so measure from a block
+            mark = frame.contents.children[0] || frame.contents,
+            x = clientX ?? (panelInset() + window.innerWidth) / 2,
             y = clientY ?? window.innerHeight / 2,
-            anchor = new Point(x, y).divideBy(ZOOM).subtract(contents.position());
+            anchor = new Point(x, y).divideBy(ZOOM).subtract(mark.position());
         zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, factor));
         if (view === 'work') {
             applyZoom(zoom);
             const delta = new Point(x, y).divideBy(ZOOM)
-                .subtract(anchor).subtract(contents.position());
+                .subtract(anchor).subtract(mark.position());
             pan(frame, delta.x, delta.y);
         }
         $('zoomLabel').textContent = Math.round(zoom * 100) + '%';
@@ -313,7 +282,7 @@ var SnapApp = (function () {
         const all = scripts().children.filter(m => m.isVisible);
         if (!all.length) {return setZoom(1); }
         const box = all.map(m => m.fullBounds()).reduce((a, b) => a.merge(b)),
-            wide = workRight() - panelInset();
+            wide = window.innerWidth - panelInset();
         setZoom(Math.min(
             1,
             (wide - 48) / box.width(),
@@ -359,10 +328,12 @@ var SnapApp = (function () {
         }
         if (event.touches.length === 2 && gesture && gesture.frame === ide.spriteEditor) {
             clearTimeout(gesture.timer);
+            endGesture(); // a pan that got a second finger
             gesture = {
-                type: 'pinch', frame: gesture.frame, zoom: zoom,
-                distance: touchDistance(event)
+                type: 'pinch', frame: gesture.frame, zoom: zoom, next: zoom,
+                distance: touchDistance(event), from: middle(event), to: middle(event)
             };
+            GestureLayer.begin(gesture.frame, 0.5);
             return;
         }
         if (event.touches.length !== 1) {
@@ -374,13 +345,9 @@ var SnapApp = (function () {
         const frame = scriptsFrameAt(this);
         if (!frame) {
             gesture = null;
-            // the stage behaves the same beside the blocks as on its own
-            ide.isAppMode = view === 'output' ||
-                !!this.morphAtPointer().parentThatIsA(StageMorph);
             stockStart.call(this, event);
             return;
         }
-        ide.isAppMode = false;
         this.destroyTemporaries();
         gesture = {
             type: 'press', frame: frame, start: touch, last: touch, vx: 0, vy: 0,
@@ -396,12 +363,13 @@ var SnapApp = (function () {
         }
         if (gesture.type === 'pinch') {
             if (event.touches.length < 2) {return; }
-            const a = event.touches[0], b = event.touches[1];
-            setZoom(
-                gesture.zoom * touchDistance(event) / gesture.distance,
-                (a.clientX + b.clientX) / 2,
-                (a.clientY + b.clientY) / 2
-            );
+            gesture.next = Math.max(MIN_ZOOM, Math.min(
+                MAX_ZOOM, gesture.zoom * touchDistance(event) / gesture.distance
+            ));
+            gesture.to = middle(event);
+            if (!GestureLayer.active) {GestureLayer.begin(gesture.frame, 0.5); }
+            GestureLayer.zoomTo(gesture.next / gesture.zoom, gesture.from, gesture.to);
+            $('zoomLabel').textContent = Math.round(gesture.next * 100) + '%';
             return;
         }
         const touch = touchPoint(event.touches[0]);
@@ -419,12 +387,14 @@ var SnapApp = (function () {
             gesture.type = 'pan';
         }
         if (gesture.type === 'pan') {
-            const dx = touch.x - gesture.last.x, dy = touch.y - gesture.last.y;
-            pan(gesture.frame, dx / ZOOM, dy / ZOOM);
-            gesture.vx = dx;
-            gesture.vy = dy;
+            const dx = touch.x - gesture.last.x, dy = touch.y - gesture.last.y,
+                now = performance.now(), ms = Math.max(1, now - gesture.time);
+            moveFrame(gesture.frame, dx, dy);
+            // speed in px per ms, evened out over the last few events
+            gesture.vx = gesture.vx * 0.4 + dx / ms * 0.6;
+            gesture.vy = gesture.vy * 0.4 + dy / ms * 0.6;
             gesture.last = touch;
-            gesture.time = performance.now();
+            gesture.time = now;
         }
     };
 
@@ -435,6 +405,7 @@ var SnapApp = (function () {
             return;
         }
         if (done.type === 'pinch') {
+            endPinch(done);
             // ignore the finger that is still down
             gesture = event.touches.length ? {type: 'idle'} : null;
             return;
@@ -447,7 +418,11 @@ var SnapApp = (function () {
             this.morphToGrab = null;
             this.processMouseUp({button: 0});
         } else if (done.type === 'pan') {
-            if (performance.now() - done.time < 60) {glide(done); }
+            if (performance.now() - done.time < 60) {
+                glide(done);
+            } else {
+                endGesture();
+            }
         } else if (done.type === 'lift') {
             endLift(this, done);
         }
@@ -461,6 +436,8 @@ var SnapApp = (function () {
             return;
         }
         clearTimeout(done.timer);
+        if (done.type === 'pinch') {endPinch(done); }
+        endGesture();
         if (done.type === 'lift') {
             setOverBin(false);
             $('ghost').style.display = 'none';
@@ -479,15 +456,58 @@ var SnapApp = (function () {
         ));
     }
 
+    function middle(event) {
+        const a = event.touches[0], b = event.touches[1];
+        return {x: (a.clientX + b.clientX) / 2, y: (a.clientY + b.clientY) / 2};
+    }
+
+    // dx, dy in screen pixels; answers whether there was room to move
+    function moveFrame(frame, dx, dy) {
+        if (frame !== ide.spriteEditor) { // the block editor, inside a dialog
+            pan(frame, dx / ZOOM, dy / ZOOM);
+            return true;
+        }
+        if (!GestureLayer.active) {GestureLayer.begin(frame, 0.35); }
+        return GestureLayer.moveBy(dx, dy);
+    }
+
+    // put the blocks where the moving picture is now
+    function endGesture() {
+        gliding = 0;
+        GestureLayer.end();
+    }
+
+    function endPinch(pinch) {
+        GestureLayer.end(() => {
+            pan(
+                pinch.frame,
+                (pinch.to.x - pinch.from.x) / ZOOM,
+                (pinch.to.y - pinch.from.y) / ZOOM
+            );
+            setZoom(pinch.next, pinch.to.x, pinch.to.y);
+        });
+    }
+
+    // slows down by time, so it feels the same on 60 and 120 Hz screens
+    let gliding = 0;
     function glide(from) {
-        let vx = from.vx, vy = from.vy;
-        (function step() {
-            if (gesture || Math.hypot(vx, vy) < 0.5) {return; }
-            pan(from.frame, vx / ZOOM, vy / ZOOM);
-            vx *= 0.92;
-            vy *= 0.92;
+        let vx = from.vx, vy = from.vy, last = performance.now();
+        const id = last;
+        gliding = id;
+        requestAnimationFrame(function step(now) {
+            if (gliding !== id) {return; } // something else took over
+            const ms = Math.max(0, Math.min(50, now - last));
+            last = now;
+            const moved = moveFrame(from.frame, vx * ms, vy * ms),
+                slower = Math.exp(-ms / 250);
+            vx *= slower;
+            vy *= slower;
+            if (Math.hypot(vx, vy) < 0.02 || (ms && !moved)) {
+                endGesture();
+                return;
+            }
             requestAnimationFrame(step);
-        }());
+        });
     }
 
     // Lifting, dropping and deleting blocks ------------------------------
@@ -568,7 +588,7 @@ var SnapApp = (function () {
     // the drop area is larger than the icon and reaches into the corner
     function isOverBin(touch) {
         const bin = $('bin'); // offsets, as the icon itself grows
-        return touch.x > bin.offsetLeft - 24 && touch.x <= workRight() &&
+        return touch.x > bin.offsetLeft - 24 &&
             touch.y < bin.offsetTop + bin.offsetHeight + 24;
     }
 
@@ -604,11 +624,10 @@ var SnapApp = (function () {
 
     function setPanel(open, full) {
         panelOpen = open;
-        if (open) {splitClosed = false; }
         if (full !== undefined) {panelFull = full; }
         $('panel').hidden = !open;
         $('panel').classList.remove('away');
-        $('panel').classList.toggle('full', panelFull);
+        layoutPanel();
         if (open) {renderPanel(); }
         if (view === 'work') {ide.fixLayout(); }
         sendState();
@@ -644,7 +663,10 @@ var SnapApp = (function () {
                 panelFull ? 'Half width' : 'Full width',
                 panelFull ? 'M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7'
                     : 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
-                () => setPanel(true, !panelFull)
+                () => {
+                    setPanel(true, !panelFull);
+                    savePanelWidth();
+                }
             ),
             toolButton('Close blocks', 'M6 6l12 12M18 6L6 18', () => setPanel(false))
         );
@@ -823,12 +845,12 @@ var SnapApp = (function () {
             ghost.textContent = '';
             ghost.append(picture(template, ZOOM));
             press.grip = grip.multiplyBy(ZOOM);
-            if (panelFull) {$('panel').classList.add('away'); }
+            if (panelCovers()) {$('panel').classList.add('away'); }
             move({clientX: x, clientY: y, pageX: x, pageY: y});
         }
 
         function overPanel(event) {
-            return !panelFull && event.clientX < panelInset();
+            return event.clientX < panelInset();
         }
 
         function move(event) {
@@ -848,7 +870,7 @@ var SnapApp = (function () {
             }
             world.hand.processMouseMove(event);
             world.hand.drop();
-            if (panelFull) {setPanel(false); }
+            if (panelCovers()) {setPanel(false); }
         }
 
         function cancel() {
@@ -861,7 +883,7 @@ var SnapApp = (function () {
 
     // Tap: put the block on the first free spot in view
     function addBlock(template) {
-        if (panelFull) {setPanel(false); }
+        if (panelCovers()) {setPanel(false); }
         $('toast').classList.remove('on');
         const area = scripts(), frame = ide.spriteEditor, block = copyOfTemplate(template),
             target = area.selectForEdit(),
@@ -984,13 +1006,29 @@ var SnapApp = (function () {
                 changedAt = ide.version;
             } else if (Date.now() - changedAt > 1500 && !world.hand.children.length &&
                     !gesture && !world.cursor && !ide.stage.threads.processes.length) {
-                draftVersion = ide.version;
-                try {
-                    post({type: 'draft', name: ide.getProjectName(), xml: projectXML()});
-                } catch (err) {
-                    console.error('draft failed', err);
-                }
+                saveDraft();
             }
+        }
+    }
+
+    async function saveDraft() {
+        if (isDrafting) {return; }
+        const version = ide.version;
+        isDrafting = true;
+        try {
+            const saved = await ProjectSaver.save(ide, 6);
+            if (saved) { // else it changed meanwhile: poll() tries again
+                draftVersion = version;
+                post({
+                    type: 'draft', name: ide.getProjectName(),
+                    xml: saved.xml, shared: saved.shared
+                });
+            }
+        } catch (err) {
+            draftVersion = version;
+            console.error('draft failed', err);
+        } finally {
+            isDrafting = false;
         }
     }
 
@@ -999,15 +1037,6 @@ var SnapApp = (function () {
     // leave out anything before the root tag, which Snap's parser rejects
     function fromRoot(xml) {
         return xml.slice(xml.indexOf('<' + rootTag(xml)));
-    }
-
-    function projectXML() {
-        ide.scene.captureGlobalSettings();
-        try {
-            return ide.serializer.serialize(new Project(ide.scenes, ide.scene));
-        } finally {
-            ide.scene.applyGlobalSettings();
-        }
     }
 
     function rootTag(xml) {
@@ -1103,14 +1132,28 @@ var SnapApp = (function () {
         ide.serializer.loadSpritesModel(holder, ide);
     }
 
-    function hasLibrary(library) {
-        const key = library.name + library.xml.length;
-        if (!libraryCategories.has(key)) {
-            libraryCategories.set(key, categoriesOf(
-                libraryModel(library.xml).model, libraryCategory(library.name)
-            ));
+    // read straight from the text: parsing a large library takes a while, and
+    // a project that was saved here already has it
+    function categoriesInText(library) {
+        const unescape = text => XML_Element.prototype.unescape(text),
+            palette = /<palette>(.*?)<\/palette>/s.exec(library.xml),
+            own = new Set(Array.from(
+                (palette ? palette[1] : '').matchAll(/<category [^>]*?name="([^"]*)"/g),
+                match => unescape(match[1])
+            )),
+            label = libraryCategory(library.name),
+            used = new Set();
+        for (const [tag] of library.xml.matchAll(/<block-definition [^>]*>/g)) {
+            const match = / category="([^"]*)"/.exec(tag),
+                name = match && unescape(match[1]);
+            used.add(own.has(name) ? name : label);
         }
-        return libraryCategories.get(key).every(each =>
+        return Array.from(used);
+    }
+
+    function hasLibrary(library) {
+        const names = categoriesInText(library);
+        return names.length > 0 && names.every(each =>
             SpriteMorph.prototype.customCategories.has(each)
         );
     }
@@ -1144,9 +1187,7 @@ var SnapApp = (function () {
         draftVersion = ide.version;
         undoTarget = null;
         panelDirty = true;
-        splitClosed = false;
         show('work');
-        ide.fixLayout();
         zoomToFit();
         $('boot').style.display = 'none';
     }
@@ -1174,11 +1215,7 @@ var SnapApp = (function () {
         },
 
         run() {
-            if (view === 'work' && split !== null) { // next to the blocks
-                if (panelOpen) {setPanel(false); }
-            } else {
-                show('output');
-            }
+            show('output');
             ide.runScripts();
         },
 
@@ -1292,19 +1329,30 @@ var SnapApp = (function () {
             setPanel(true);
         },
 
-        async getProject({name}) {
+        // complete: one file with everything in it, to take out of the app
+        async getProject({name, complete}) {
             await LibraryLoader.finish(); // a saved project needs every script
             // and its pictures, which the browser decodes a moment later
             for (let i = 0; i < 60 && ide.stage.allAssets().some(each => each.loaded !== true); i += 1) {
                 await new Promise(resolve => setTimeout(resolve, 50));
             }
             if (name) {ide.setProjectName(name); }
+            let saved = null;
+            for (let i = 0; i < 3 && !complete && !saved; i += 1) {
+                saved = await ProjectSaver.save(ide, 30);
+            }
+            saved = saved || {xml: ProjectSaver.wholeProject(ide), shared: null};
             return {
                 name: ide.getProjectName(),
                 version: ide.version,
-                xml: projectXML(),
+                xml: saved.xml,
+                shared: saved.shared,
                 thumbnail: ide.stage.thumbnail(new Point(320, 240)).toDataURL('image/png')
             };
+        },
+
+        getShared({hash}) {
+            return {text: ProjectSaver.sharedText(hash)};
         },
 
         // version: what was written, so edits made meanwhile stay "Not saved"
@@ -1354,8 +1402,9 @@ var SnapApp = (function () {
             ide.fixLayout();
         },
 
-        setSplit({value}) {
-            split = value;
+        setPanelWidth({value}) {
+            panelFull = value !== null && value >= 1;
+            panelShare = panelFull ? null : value;
             ide.fixLayout();
         },
 
@@ -1367,6 +1416,7 @@ var SnapApp = (function () {
 
     // Flutter calls this; the answer goes back with the same id
     async function call(id, method, args) {
+        wake();
         try {
             post({type: 'reply', id: id, value: (await api[method](args || {})) ?? null});
         } catch (err) {
@@ -1376,6 +1426,73 @@ var SnapApp = (function () {
     }
 
     // Start --------------------------------------------------------------
+
+    // Rest ---------------------------------------------------------------
+
+    /*
+        Snap! looks for changes 60 times a second, also when nothing happens.
+        To save the battery it only does so 4 times a second while it rests, and
+        wakes up at once for any touch, key or message from the app.
+    */
+    const STAY_AWAKE = 1500, REST = 250; // ms
+    let awakeUntil = 0, resting = null;
+
+    function wake() {
+        awakeUntil = performance.now() + STAY_AWAKE;
+        if (resting) {
+            clearTimeout(resting.timer);
+            requestAnimationFrame(resting.loop);
+            resting = null;
+        }
+    }
+
+    function next(loop) {
+        if (isActive()) {awakeUntil = performance.now() + STAY_AWAKE; }
+        if (performance.now() < awakeUntil) {
+            requestAnimationFrame(loop);
+            return;
+        }
+        resting = {loop: loop, timer: setTimeout(() => {
+            resting = null;
+            requestAnimationFrame(loop);
+        }, REST)};
+    }
+
+    function isActive() {
+        const stage = ide.stage;
+        return stage.threads.processes.length > 0 || stage.threads.halos.length > 0 ||
+            world.animations.length > 0 || world.broken.length > 0 ||
+            world.hand.children.length > 0 || !!gesture || !!world.cursor ||
+            LibraryLoader.pending > 0 ||
+            // "when <condition>" scripts have to be checked all the time
+            hasConditions(stage) ||
+            // the camera, and displays of things that change by themselves
+            !!(stage.continuousProjection && stage.projectionSource) ||
+            (view === 'output' && stage.watchers().some(watcher =>
+                watcher.isVisible && !(watcher.target instanceof VariableFrame)
+            ));
+    }
+
+    function hasConditions(stage) {
+        return stage.enableCustomHatBlocks && !stage.threads.pauseCustomHatBlocks &&
+            stage.children.concat(stage).some(each =>
+                isSnapObject(each) && each.allGenericHatBlocks().length > 0
+            );
+    }
+
+    // the page can be loaded before it is on the screen, and has no size then
+    function whenVisible(action) {
+        if (window.innerWidth > 0 && window.innerHeight > 0) {
+            action();
+            return;
+        }
+        window.addEventListener('resize', function check() { // after Morphic's own
+            if (window.innerWidth > 0 && window.innerHeight > 0) {
+                window.removeEventListener('resize', check);
+                action();
+            }
+        });
+    }
 
     function start() {
         window.noExitWarning = true;
@@ -1407,7 +1524,19 @@ var SnapApp = (function () {
         $('zoomIn').onclick = () => setZoom((Math.floor(zoom * 4 + 0.01) + 1) / 4);
         $('zoomOut').onclick = () => setZoom(Math.max(0.5, (Math.ceil(zoom * 4 - 0.01) - 1) / 4));
         $('zoomFit').onclick = zoomToFit;
-        enableSplitHandle();
+        ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend',
+            'keydown', 'input',
+            'wheel', 'resize', 'focus'].forEach(type =>
+            window.addEventListener(type, wake, {capture: true, passive: true})
+        );
+
+        // any new touch first stops a glide, so it hits what it seems to hit
+        window.addEventListener('pointerdown', endGesture, true);
+        window.addEventListener('touchstart', event => {
+            if (event.touches.length === 1) {endGesture(); }
+        }, {capture: true, passive: true});
+
+        enablePanelGrip();
         $('closeOutput').onclick = () => show('work');
         $('undo').onclick = () => {
             $('toast').classList.remove('on');
@@ -1421,17 +1550,18 @@ var SnapApp = (function () {
         // at most 60 fps, as in Snap!, or programs run too fast on 120 Hz screens
         let last = 0;
         requestAnimationFrame(function loop(now) {
-            requestAnimationFrame(loop);
-            if (now - last < 1000 / 60 - 1) {return; }
+            if (now - last < 1000 / 60 - 1) {
+                requestAnimationFrame(loop);
+                return;
+            }
             last = Math.max(last + 1000 / 60, now - 1000 / 60);
             world.doOneCycle();
             poll(now);
+            next(loop);
         });
-        // openIn() opens its empty project on the next step
-        setTimeout(() => post({type: 'ready'}), 100);
+        world.doOneCycle(); // openIn() opens its empty project on the next step
+        whenVisible(() => post({type: 'ready'}));
     }
 
-    window.addEventListener('load', start);
-
-    return {call: call, api: api, get ide() {return ide; }};
+    return {start: start, call: call, api: api, get ide() {return ide; }};
 }());

@@ -7,6 +7,8 @@ html, body {
   overscroll-behavior: none; touch-action: none;
 }
 canvas#world { position: absolute; outline: none; touch-action: none; }
+#gestureLayer { position: absolute; overflow: hidden; background: #2f2f33; pointer-events: none; display: none; }
+#gestureLayer canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 #morphic_keyboard { font-size: 16px; opacity: 0; }
 button {
   border: 0; padding: 0; background: transparent; color: inherit; font: inherit;
@@ -49,18 +51,18 @@ button:active { opacity: .7; }
 }
 
 #panel {
-  position: absolute; left: 0; top: 0; bottom: 0; width: 50%; min-width: 392px; background: #1f1f22; border-right: 1px solid #3a3a3e;
+  position: absolute; left: 0; top: 0; bottom: 0; background: #1f1f22; border-right: 1px solid #3a3a3e;
   display: flex; flex-direction: column; pointer-events: auto;
 }
 #panel[hidden] { display: none; }
-#panel.full { width: 100%; border-right: 0; padding-right: var(--right); }
+#panel.full { border-right: 0; padding-right: var(--right); }
 /* kept in the page while a block is dragged out: removing it would end the touch */
 #panel.away { opacity: 0; pointer-events: none; }
 #tabs {
-  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); grid-auto-rows: 28px; gap: 4px; padding: 6px;
+  display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-auto-rows: 28px; gap: 4px; padding: 6px;
   border-bottom: 1px solid #3a3a3e; background: #26262a; flex: none; max-height: 136px; overflow-y: auto; touch-action: pan-y;
 }
-#panel.full #tabs { grid-template-columns: repeat(9, minmax(0, 1fr)) 74px; }
+#panel.wide #tabs { grid-template-columns: repeat(9, minmax(0, 1fr)) 74px; }
 .tab {
   min-width: 0; border-radius: 8px; overflow: hidden; background: #17171a; color: #f2eff5; font-size: 11px; font-weight: 700;
   align-items: stretch; justify-content: flex-start;
@@ -69,8 +71,8 @@ button:active { opacity: .7; }
 .tab span { flex: 1; min-width: 0; padding-left: 4px; line-height: 28px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tab.long span { align-self: center; max-height: 24px; white-space: normal; font-size: 10px; line-height: 12px; }
 .tab[aria-pressed=true] { background: var(--c); color: var(--on); }
-#panelTools { grid-column: 5; grid-row: 2; display: flex; justify-content: flex-end; gap: 2px; }
-#panel.full #panelTools { grid-column: 10; grid-row: 1; }
+#panelTools { grid-column: var(--cols); grid-row: 2; display: flex; justify-content: flex-end; gap: 2px; }
+#panel.wide #panelTools { grid-column: 10; grid-row: 1; }
 #panelTools button { width: 36px; height: 28px; border-radius: 8px; background: #3d3d42; }
 #blocks {
   flex: 1; min-height: 0; overflow-y: auto; touch-action: pan-y; -webkit-overflow-scrolling: touch;
@@ -80,6 +82,16 @@ button:active { opacity: .7; }
 .blk canvas { display: block; max-width: 100%; object-fit: contain; object-position: left; pointer-events: none; }
 .act { height: 28px; margin: 2px 0; padding: 0 10px; border-radius: 8px; background: #3d3d42; font-size: 11px; font-weight: 700; }
 .empty { padding: 12px 6px; font-size: 13px; color: #b8b2bf; }
+
+/* drag to resize the panel; the area that takes touch is larger than the handle */
+#grip {
+  position: absolute; top: 50%; width: 14px; height: 56px; margin: -28px 0 0 -7px; border-radius: 7px; background: #d0bcff;
+  box-shadow: 0 2px 6px rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; pointer-events: auto; touch-action: none;
+}
+#grip::before { content: ""; width: 2px; height: 20px; border: solid #21005d; border-width: 0 2px; box-sizing: content-box; }
+#grip::after { content: ""; position: absolute; inset: -20px -12px; }
+#panel[hidden] ~ #grip, #panel.away ~ #grip, .dialog #grip, .lifted #grip { display: none; }
+.covered #title, .covered #actions, .covered #zoom, .covered #loading { display: none; }
 
 #ghost { position: absolute; left: 0; top: 0; pointer-events: none; opacity: .85; display: none; filter: drop-shadow(0 6px 10px rgba(0,0,0,.5)); }
 #bin {
@@ -107,33 +119,6 @@ button:active { opacity: .7; }
 #toast.undo button { display: flex; }
 
 .view-output { background: #1b1b1f; }
-
-/* the output beside a narrower working screen: see "Split" in editor.js */
-.split #work { --right: 0px; }
-.split #output { display: block; }
-.split #closeOutput, .split-closed #work { display: none; }
-.narrow #title { max-width: calc(100% - 132px); }
-.narrow #saved, .narrow #actions span { display: none; }
-.narrow #actions button { width: 44px; padding: 0; }
-.narrow #loading { bottom: 68px; }
-#split { /* a wide, invisible touch area around a thin handle */
-  position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; display: none; align-items: center; justify-content: center;
-  pointer-events: none; touch-action: none;
-}
-.view-work #split { display: flex; }
-.panel #split, .dialog #split, .dialog #status, .lifted #split { display: none; }
-.split #split::before { content: ""; position: absolute; left: 21px; top: 0; bottom: 0; width: 2px; background: #4a4458; }
-.split-closed #split::before { display: none; }
-#split i {
-  position: relative; width: 24px; height: 64px; border-radius: 12px; background: #4a4458; box-shadow: 0 2px 6px rgba(0,0,0,.45);
-  display: flex; align-items: center; justify-content: center; pointer-events: auto; touch-action: none;
-}
-#split i::after { content: ""; position: absolute; inset: -20px -10px; } /* easier to hit */
-#split svg { width: 16px; height: 16px; }
-.split-closed #split svg { transform: scaleX(-1); }
-.split:not(.split-closed) #split i { width: 14px; height: 56px; background: #d0bcff; color: #21005d; }
-.split:not(.split-closed) #split svg { display: none; }
-.split:not(.split-closed) #split i::before { content: ""; width: 2px; height: 20px; border: solid #21005d; border-width: 0 2px; box-sizing: content-box; }
 #status {
   position: absolute; left: 12px; top: 12px; height: 32px; padding: 0 12px; border-radius: 16px; background: #2b2930;
   display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600;
