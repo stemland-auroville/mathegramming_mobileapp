@@ -19,9 +19,11 @@ void main() {
       thumbnail: Uint8List.fromList([1, 2]),
     );
     await store.setLastProject(id);
+    await store.setSplit(0.5);
 
     store = await Store.openAt(folder);
     expect(store.lastProjectId, id);
+    expect(store.split, 0.5);
     expect(store.projects.single.name, 'Spiral');
     expect(await store.readProject(id), '<project a="é"/>');
     expect(store.freeName('spiral'), 'spiral 2');

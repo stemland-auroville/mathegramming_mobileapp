@@ -19,7 +19,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .layer button, #tabs, #blocks { pointer-events: auto; }
 
 #title {
-  position: absolute; left: 12px; top: 12px; height: 32px; max-width: 45%; padding: 0 12px; border-radius: 16px;
+  position: absolute; left: 12px; top: 12px; height: 32px; max-width: calc(100% - 226px - var(--right)); padding: 0 12px; border-radius: 16px;
   background: #1f1f22; display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap;
 }
 #title b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
@@ -107,6 +107,33 @@ button:active { opacity: .7; }
 #toast.undo button { display: flex; }
 
 .view-output { background: #1b1b1f; }
+
+/* the output beside a narrower working screen: see "Split" in editor.js */
+.split #work { --right: 0px; }
+.split #output { display: block; }
+.split #closeOutput, .split-closed #work { display: none; }
+.narrow #title { max-width: calc(100% - 132px); }
+.narrow #saved, .narrow #actions span { display: none; }
+.narrow #actions button { width: 44px; padding: 0; }
+.narrow #loading { bottom: 68px; }
+#split { /* a wide, invisible touch area around a thin handle */
+  position: absolute; top: 0; bottom: 0; width: 44px; margin-left: -22px; display: none; align-items: center; justify-content: center;
+  pointer-events: none; touch-action: none;
+}
+.view-work #split { display: flex; }
+.panel #split, .dialog #split, .dialog #status, .lifted #split { display: none; }
+.split #split::before { content: ""; position: absolute; left: 21px; top: 0; bottom: 0; width: 2px; background: #4a4458; }
+.split-closed #split::before { display: none; }
+#split i {
+  position: relative; width: 24px; height: 64px; border-radius: 12px; background: #4a4458; box-shadow: 0 2px 6px rgba(0,0,0,.45);
+  display: flex; align-items: center; justify-content: center; pointer-events: auto; touch-action: none;
+}
+#split i::after { content: ""; position: absolute; inset: -20px -10px; } /* easier to hit */
+#split svg { width: 16px; height: 16px; }
+.split-closed #split svg { transform: scaleX(-1); }
+.split:not(.split-closed) #split i { width: 14px; height: 56px; background: #d0bcff; color: #21005d; }
+.split:not(.split-closed) #split svg { display: none; }
+.split:not(.split-closed) #split i::before { content: ""; width: 2px; height: 20px; border: solid #21005d; border-width: 0 2px; box-sizing: content-box; }
 #status {
   position: absolute; left: 12px; top: 12px; height: 32px; padding: 0 12px; border-radius: 16px; background: #2b2930;
   display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600;

@@ -108,6 +108,14 @@ class Store {
     await _writeIndex();
   }
 
+  /// The working screen's share of the width, or null if it has all of it.
+  double? get split => (_index['split'] as num?)?.toDouble();
+
+  Future<void> setSplit(double? value) async {
+    _index['split'] = value;
+    await _writeIndex();
+  }
+
   // Libraries that are added to every new project
 
   List<String> get libraries => _section('libraries').keys.toList();

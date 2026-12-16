@@ -14,6 +14,7 @@ var SnapApp = (function () {
     const ROSE = new Color(255, 92, 122); // every library: #ff5c7a
     const SCALE = 1.2;                    // size of blocks in the working area at 100%
     const MIN_ZOOM = 0.4, MAX_ZOOM = 2;
+    const MIN_WORK = 250, MIN_OUTPUT = 200; // px, for the split
     const HOLD_MS = 400, SLOP = 8;
     const CATEGORIES = [
         ['motion', 'Motion', '#4a6cd4', '#fff'],
@@ -31,7 +32,8 @@ var SnapApp = (function () {
         panelOpen = false, panelFull = false, category = 'motion', panelDirty = true,
         hasFile = false, undoTarget = null, toastTimer = 0,
         lastState = '', lastPoll = 0, draftVersion = 0, changedAt = 0,
-        keyboardHeight = 0;
+        keyboardHeight = 0,
+        split = null, splitClosed = false, safeRight = 0;
     const libraryCategories = new Map();
 
     function post(message) {
@@ -75,6 +77,7 @@ var SnapApp = (function () {
         });
         const editor = this.spriteEditor, stage = this.stage;
         if (!editor || !stage) {return; }
+        layoutSplit();
         if (view === 'output') {
             editor.hide();
             stage.setScale(Math.max(0.1, Math.min(
@@ -83,17 +86,22 @@ var SnapApp = (function () {
             )));
             stage.setCenter(this.center());
         } else {
-            const left = panelInset() / ZOOM;
-            editor.show();
+            const left = panelInset() / ZOOM, right = workRight() / ZOOM;
+            editor.isVisible = right > 0;
             // room to pan the last block across the whole view
             editor.growth = new Point(
-                Math.max(0, this.width() - left - 80),
+                Math.max(0, right - left - 80),
                 Math.max(0, this.height() - 80)
             );
             editor.setPosition(new Point(left, 0));
-            editor.setExtent(new Point(this.width() - left, this.height()));
-            // out of sight, yet "visible", so programs behave as usual
-            stage.setPosition(new Point(this.width() + 1000, 0));
+            editor.setExtent(new Point(Math.max(1, right - left), this.height()));
+            if (isSplit()) {
+                placeStageBeside(stage);
+            } else {
+                // out of sight, yet "visible", so programs behave as usual
+                stage.setPosition(new Point(this.width() + 1000, 0));
+            }
+            this.color = isSplit() ? this.appModeColor : this.backgroundColor;
         }
         this.changed();
     };
@@ -157,18 +165,118 @@ var SnapApp = (function () {
         return popUp.apply(this, arguments);
     };
 
-    // close the on-screen keyboard when Snap! is done editing
-    const stopEditing = WorldMorph.prototype.stopEditing;
+    // Snap! keeps a hidden text field focused, to hear a real keyboard. The
+    // on-screen keyboard must only come up while some text is being edited.
+    const edit = WorldMorph.prototype.edit, stopEditing = WorldMorph.prototype.stopEditing;
+    WorldMorph.prototype.edit = function (text) {
+        if (this.lastEditedText === text) {return; } // already being edited
+        if (!isNil(this.lastEditedText)) {this.stopEditing(); }
+        this.keyboardHandler.blur(); // the new mode counts from the next focus
+        this.keyboardHandler.inputMode = 'text';
+        edit.call(this, text);
+        if (!this.cursor) {this.keyboardHandler.inputMode = 'none'; }
+    };
     WorldMorph.prototype.stopEditing = function () {
         const editing = !!this.cursor;
         stopEditing.call(this);
         if (editing && MorphicPreferences.isTouchDevice) {this.keyboardHandler.blur(); }
+        this.keyboardHandler.inputMode = 'none';
     };
 
     // Zoom and pan -------------------------------------------------------
 
     function panelInset() {
         return panelOpen && !panelFull ? $('panel').offsetWidth : 0;
+    }
+
+    // Split --------------------------------------------------------------
+
+    /*
+        The working screen can be made narrower, with the output beside it.
+        split is the working screen's share of the width, or null for all of it.
+        While the block panel is open, the working screen has the full width.
+    */
+    function isSplit() {
+        return view === 'work' && split !== null && !panelOpen;
+    }
+
+    function workRight() {
+        const width = window.innerWidth;
+        if (!isSplit()) {return width; }
+        return splitClosed ? 0 : Math.round(Math.max(
+            MIN_WORK, Math.min(width - MIN_OUTPUT, split * width)
+        ));
+    }
+
+    function layoutSplit() {
+        const on = isSplit(), right = workRight(), body = document.body.classList,
+            handle = $('split');
+        body.toggle('split', on);
+        body.toggle('split-closed', on && splitClosed);
+        body.toggle('narrow', on && right < 380);
+        body.toggle('panel', panelOpen);
+        $('work').style.width = on ? right + 'px' : '';
+        $('output').style.left = on ? right + 'px' : '';
+        handle.style.left = (
+            !on ? right - 20 - safeRight : splitClosed ? 20 : right
+        ) + 'px';
+        handle.setAttribute('aria-valuenow', Math.round(100 * right / window.innerWidth));
+    }
+
+    // below the "Running" label, as large as fits
+    function placeStageBeside(stage) {
+        const left = splitClosed ? 44 : workRight() + 14,
+            right = window.innerWidth - 14 - safeRight,
+            top = 52, bottom = window.innerHeight - 10;
+        stage.setScale(Math.max(0.1, Math.min(
+            (right - left) / stage.dimensions.x,
+            (bottom - top) / stage.dimensions.y
+        )) / ZOOM);
+        stage.setCenter(new Point((left + right) / 2, (top + bottom) / 2).divideBy(ZOOM));
+    }
+
+    function enableSplitHandle() {
+        const handle = $('split').firstElementChild;
+        let drag = null, frame = 0;
+
+        handle.addEventListener('pointerdown', event => {
+            if (drag) {return; }
+            world.stopEditing();
+            drag = {
+                id: event.pointerId, start: event.clientX, moved: false,
+                grip: event.clientX - $('split').offsetLeft - 22
+            };
+            handle.setPointerCapture(event.pointerId);
+        });
+        handle.addEventListener('pointermove', event => {
+            if (!drag || event.pointerId !== drag.id) {return; }
+            if (!drag.moved && Math.abs(event.clientX - drag.start) < SLOP) {return; }
+            drag.moved = true;
+            const x = event.clientX - drag.grip, width = window.innerWidth;
+            splitClosed = x < MIN_WORK / 2;
+            if (x > width - MIN_OUTPUT * 0.6 - safeRight) {
+                split = null;
+            } else {
+                split = Math.max(MIN_WORK, Math.min(width - MIN_OUTPUT, x)) / width;
+            }
+            cancelAnimationFrame(frame);
+            frame = requestAnimationFrame(() => ide.fixLayout());
+        });
+        const end = event => {
+            if (!drag || event.pointerId !== drag.id) {return; }
+            if (!drag.moved && event.type === 'pointerup') { // a tap
+                if (split === null) {
+                    split = 0.5;
+                }
+                splitClosed = false;
+            }
+            drag = null;
+            cancelAnimationFrame(frame);
+            ide.fixLayout();
+            post({type: 'split', value: split});
+        };
+        handle.addEventListener('pointerup', end);
+        handle.addEventListener('pointercancel', end);
     }
 
     function applyZoom(factor) {
@@ -178,7 +286,7 @@ var SnapApp = (function () {
 
     function setZoom(factor, clientX, clientY) {
         const frame = ide.spriteEditor, contents = frame.contents,
-            x = clientX ?? (panelInset() + window.innerWidth) / 2,
+            x = clientX ?? (panelInset() + workRight()) / 2,
             y = clientY ?? window.innerHeight / 2,
             anchor = new Point(x, y).divideBy(ZOOM).subtract(contents.position());
         zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, factor));
@@ -205,7 +313,7 @@ var SnapApp = (function () {
         const all = scripts().children.filter(m => m.isVisible);
         if (!all.length) {return setZoom(1); }
         const box = all.map(m => m.fullBounds()).reduce((a, b) => a.merge(b)),
-            wide = window.innerWidth - panelInset();
+            wide = workRight() - panelInset();
         setZoom(Math.min(
             1,
             (wide - 48) / box.width(),
@@ -266,9 +374,13 @@ var SnapApp = (function () {
         const frame = scriptsFrameAt(this);
         if (!frame) {
             gesture = null;
+            // the stage behaves the same beside the blocks as on its own
+            ide.isAppMode = view === 'output' ||
+                !!this.morphAtPointer().parentThatIsA(StageMorph);
             stockStart.call(this, event);
             return;
         }
+        ide.isAppMode = false;
         this.destroyTemporaries();
         gesture = {
             type: 'press', frame: frame, start: touch, last: touch, vx: 0, vy: 0,
@@ -456,7 +568,7 @@ var SnapApp = (function () {
     // the drop area is larger than the icon and reaches into the corner
     function isOverBin(touch) {
         const bin = $('bin'); // offsets, as the icon itself grows
-        return touch.x > bin.offsetLeft - 24 &&
+        return touch.x > bin.offsetLeft - 24 && touch.x <= workRight() &&
             touch.y < bin.offsetTop + bin.offsetHeight + 24;
     }
 
@@ -492,6 +604,7 @@ var SnapApp = (function () {
 
     function setPanel(open, full) {
         panelOpen = open;
+        if (open) {splitClosed = false; }
         if (full !== undefined) {panelFull = full; }
         $('panel').hidden = !open;
         $('panel').classList.remove('away');
@@ -1031,7 +1144,9 @@ var SnapApp = (function () {
         draftVersion = ide.version;
         undoTarget = null;
         panelDirty = true;
+        splitClosed = false;
         show('work');
+        ide.fixLayout();
         zoomToFit();
         $('boot').style.display = 'none';
     }
@@ -1059,7 +1174,11 @@ var SnapApp = (function () {
         },
 
         run() {
-            show('output');
+            if (view === 'work' && split !== null) { // next to the blocks
+                if (panelOpen) {setPanel(false); }
+            } else {
+                show('output');
+            }
             ide.runScripts();
         },
 
@@ -1231,6 +1350,13 @@ var SnapApp = (function () {
         // the right edge of the page can be under a camera cutout
         safeArea({right}) {
             document.documentElement.style.setProperty('--right', right + 'px');
+            safeRight = right;
+            ide.fixLayout();
+        },
+
+        setSplit({value}) {
+            split = value;
+            ide.fixLayout();
         },
 
         keyboard({height}) {
@@ -1262,6 +1388,7 @@ var SnapApp = (function () {
             keyboard.setAttribute(each, 'off')
         );
         keyboard.spellcheck = false;
+        keyboard.inputMode = 'none';
         keyboard.addEventListener('blur', () => setTimeout(() => { // "Done" was tapped
             if (world.cursor && document.activeElement !== keyboard) {world.stopEditing(); }
         }, 50));
@@ -1280,6 +1407,7 @@ var SnapApp = (function () {
         $('zoomIn').onclick = () => setZoom((Math.floor(zoom * 4 + 0.01) + 1) / 4);
         $('zoomOut').onclick = () => setZoom(Math.max(0.5, (Math.ceil(zoom * 4 - 0.01) - 1) / 4));
         $('zoomFit').onclick = zoomToFit;
+        enableSplitHandle();
         $('closeOutput').onclick = () => show('work');
         $('undo').onclick = () => {
             $('toast').classList.remove('on');

@@ -18,6 +18,8 @@ import 'snap_bridge.dart';
 import 'snap_server.dart';
 import 'store.dart';
 
+const _webViewChannel = MethodChannel('org.stemland.snapapp/web_view');
+
 class EditorScreen extends StatefulWidget {
   const EditorScreen({super.key});
 
@@ -136,6 +138,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         _run(_save);
       case 'export':
         _run(_export);
+      case 'split':
+        unawaited(_store.setSplit((message['value'] as num?)?.toDouble()));
       case 'haptic':
         HapticFeedback.mediumImpact();
       case 'draft':
@@ -177,6 +181,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   Future<void> _restore() async {
     try {
+      await _snap.call('setSplit', {'value': _store.split});
       final draft = await _store.readDraft();
       final last = _store.project(_store.lastProjectId);
       if (draft != null) {
@@ -372,6 +377,14 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   // Layout
 
+  /// Android opens the on-screen keyboard only for a web view that has the
+  /// focus, and Snap! handles touch in a way that does not give it the focus.
+  void _focusWebView() {
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      _webViewChannel.invokeMethod<void>('focus');
+    }
+  }
+
   void _editorAction(String method) {
     if (!_ready) return;
     setState(() {
@@ -459,7 +472,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     return Stack(
       fit: StackFit.expand,
       children: [
-        WebViewWidget(controller: _web, gestureRecognizers: {Factory(EagerGestureRecognizer.new)}),
+        Listener(
+          onPointerDown: (_) => _focusWebView(),
+          child: WebViewWidget(
+            controller: _web,
+            gestureRecognizers: {Factory(EagerGestureRecognizer.new)},
+          ),
+        ),
         // The page says "Opening…" itself. An animation above a web view can hold
         // the page back for seconds on Android, so there is none here.
         if (_startError case final error?)
