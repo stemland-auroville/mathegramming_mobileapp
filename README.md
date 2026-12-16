@@ -30,3 +30,16 @@ and music libraries that keep scripts in their own folders (such as TuneScope).
 ## License
 
 Snap! is licensed under the GNU AGPL 3.0, see `assets/snap/LICENSE`.
+
+## Release build
+
+Create the release key once. The script asks you for a password:
+
+    bash tool/create_key.sh
+
+It writes `android/app/keystore.jks` and `android/key.properties`. Git ignores both. Keep a backup of them outside this project: without the key you cannot update an installed app.
+
+Then build, for Google Play or to install directly:
+
+    flutter build appbundle --release
+    flutter build apk --release
