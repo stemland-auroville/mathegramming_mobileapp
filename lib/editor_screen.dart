@@ -11,10 +11,12 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'built_in_libraries.dart';
 import 'dialogs.dart';
 import 'more_menu.dart';
+import 'native_dialogs.dart';
 import 'projects_view.dart';
 import 'rail.dart';
 import 'snap_bridge.dart';
 import 'snap_page.dart';
+import 'sprites_view.dart';
 import 'startup.dart';
 import 'store.dart';
 
@@ -36,6 +38,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   EditorState _editor = const EditorState();
   String? _projectId;
   bool _ready = false, _moreOpen = false, _projectsOpen = false, _busy = false;
+  bool _spritesOpen = false;
+  Uint8List? _sprite;
+  final _sprites = GlobalKey<SpritesViewState>();
   String? _startError;
   double _keyboard = 0, _right = 0;
 
@@ -108,16 +113,28 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         _reload();
       case 'state':
         setState(() => _editor = EditorState.from(message));
+      case 'sprite':
+        final picture = (message['picture'] as String).split(',').last;
+        setState(() => _sprite = base64Decode(picture));
+      case 'sprites':
+        _openSprites();
       case 'save':
         _run(_save);
       case 'export':
         _run(_export);
       case 'panelWidth':
         unawaited(_store.setPanelWidth((message['value'] as num?)?.toDouble()));
+      case 'libraryKnown':
+        unawaited(_store.addKnownLibraries(message['pairs'] as Map<String, dynamic>));
       case 'haptic':
         HapticFeedback.mediumImpact();
       case 'draft':
         unawaited(_saveDraft(message));
+      case 'ask':
+        // one at a time: an answer can lead to the next question
+        _asking = _asking.then((_) => _ask(message));
+      case 'saveFile':
+        _run(() => _saveFile(message));
       case 'makeVariable':
         _run(_makeVariable);
       case 'deleteVariable':
@@ -139,6 +156,43 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     } finally {
       _busy = false;
     }
+  }
+
+  Future<void> _asking = Future.value();
+  final _webView = GlobalKey();
+
+  /// Shows one of Snap!'s menus or dialogs, see assets/snap/native_ui.js.
+  Future<void> _ask(Map<String, dynamic> message) async {
+    Map<String, Object?>? answer;
+    try {
+      final view = _webView.currentContext?.findRenderObject() as RenderBox?;
+      if (!mounted || view == null) return;
+      answer = await showAsk(
+        context,
+        message,
+        view.localToGlobal(Offset.zero),
+        onNote: (note, instrument) =>
+            _snap.call('playNote', {'note': note, 'instrument': instrument}),
+        onPreview: (settings) =>
+            _snap.call('previewAnswer', {'id': message['id'], 'value': settings}),
+      );
+    } catch (error) {
+      debugPrint('ask failed: $error');
+    }
+    try {
+      await _snap.call('answer', {'id': message['id'], 'value': answer});
+    } catch (error) {
+      debugPrint('answer failed: $error');
+    }
+  }
+
+  Future<void> _saveFile(Map<String, dynamic> message) async {
+    final saved = await FilePicker.saveFile(
+      fileName: (message['name'] as String).replaceAll(RegExp(r'[\\/:*?"<>|]'), '_'),
+      bytes: base64Decode(message['data'] as String),
+      mimeType: message['mime'] as String,
+    );
+    if (saved != null) _toast('Saved');
   }
 
   void _toast(String text) => _snap.call('toast', {'text': text});
@@ -184,6 +238,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Future<void> _restore() async {
     try {
       await _snap.call('setPanelWidth', {'value': _store.panelWidth});
+      await _snap.call('knownLibraries', {'pairs': _store.knownLibraries});
+      await _addExample();
       final draft = await _store.readDraft();
       final last = _store.project(_store.lastProjectId);
       if (draft != null) {
@@ -206,6 +262,21 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       await _newProject();
     } finally {
       setState(() => _ready = true);
+    }
+  }
+
+  Future<void> _addExample() async {
+    if (_store.hasExample) return;
+    const name = 'Frog on the number line';
+    try {
+      final picture = await rootBundle.load('assets/examples/$name.png');
+      await _store.addExample(
+        name,
+        await rootBundle.loadString('assets/examples/$name.xml'),
+        picture.buffer.asUint8List(picture.offsetInBytes, picture.lengthInBytes),
+      );
+    } catch (error) {
+      debugPrint('example failed: $error'); // the app works without it
     }
   }
 
@@ -232,7 +303,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     _projectId = id;
     await _clearDraft();
     await _store.setLastProject(id);
-    setState(() => _projectsOpen = false);
+    setState(() => _projectsOpen = _spritesOpen = false);
   }
 
   Future<bool> _save() async {
@@ -294,6 +365,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   Future<void> _startNewProject() async {
+    setState(() => _moreOpen = false);
     if (await _mayLeaveProject()) await _newProject();
   }
 
@@ -341,7 +413,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final name = file.$1.replaceFirst(RegExp(r'(?<=.) blocks$', caseSensitive: false), '');
     final result = (await _snap.call('importLibrary', {'name': name, 'xml': file.$2}))!;
     await _store.saveLibrary(name, file.$2, (result['categories'] as List).cast<String>());
-    setState(() => _projectsOpen = false);
+    setState(() => _projectsOpen = _spritesOpen = false);
     await _snap.call('showBlocks');
     _toast('$name added, ${result['count']} blocks');
   }
@@ -363,13 +435,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   // Variables
 
   Future<void> _makeVariable() async {
-    final name = await askForText(
-      context,
-      title: 'Make a variable',
-      label: 'Variable name',
-      action: 'Make',
-    );
-    if (name != null) await _snap.call('addVariable', {'name': name});
+    final variable = await askForVariable(context);
+    if (variable == null) return;
+    await _snap.call('addVariable', {'name': variable.name, 'global': variable.forAll});
   }
 
   Future<void> _deleteVariable(List<String> names) async {
@@ -384,25 +452,64 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(() {
       _moreOpen = false;
       _projectsOpen = false;
+      _spritesOpen = false;
     });
     _snap.call(method);
   }
 
+  void _openSprites() {
+    if (!_ready) return;
+    // the working screen comes back after the list, also from Output
+    if (_editor.output) _snap.call('work');
+    setState(() {
+      _moreOpen = false;
+      _projectsOpen = false;
+      _spritesOpen = true;
+    });
+  }
+
   void _back() {
-    if (_moreOpen || _projectsOpen) {
+    if (_spritesOpen && !_moreOpen) {
+      if (!(_sprites.currentState?.back() ?? false)) setState(() => _spritesOpen = false);
+    } else if (_moreOpen || _projectsOpen) {
       setState(() => _moreOpen ? _moreOpen = false : _projectsOpen = false);
     } else if (_editor.output) {
       _snap.call('work');
     } else if (_editor.panel) {
       _snap.call('blocks');
+    } else if (_lastBack case final last? when last.elapsed < _backAgain) {
+      _close();
+    } else {
+      _lastBack = Stopwatch()..start();
+      _toast('Press back again to close the app');
     }
+  }
+
+  static const _backAgain = Duration(milliseconds: 2500); // as long as the toast shows
+  Stopwatch? _lastBack;
+  bool _closing = false;
+
+  /// Closes the app. Changes of the last seconds may not be in the draft yet.
+  Future<void> _close() async {
+    if (_closing) return;
+    _closing = true;
+    try {
+      if (_editor.edited) {
+        final project = await _snap.call('getProject').timeout(const Duration(seconds: 8));
+        _draftEra++; // older drafts that are still on their way are out of date
+        await _saveDraft(project!);
+      }
+    } catch (error) {
+      debugPrint('draft before closing failed: $error');
+    }
+    _closing = false;
+    await SystemNavigator.pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final canLeave = !_moreOpen && !_projectsOpen && !_editor.output && !_editor.panel;
     return PopScope(
-      canPop: canLeave,
+      canPop: !_ready, // while it starts, or if it could not
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _back();
       },
@@ -417,12 +524,18 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
               Row(
                 children: [
                   Rail(
-                    blocksOn: _editor.panel && !_editor.output && !_projectsOpen,
-                    outputOn: _editor.output && !_projectsOpen,
+                    sprite: _sprite,
+                    blocksOn: _editor.panel && !_editor.output && !_projectsOpen && !_spritesOpen,
+                    spritesOn: _spritesOpen,
+                    outputOn: _editor.output && !_projectsOpen && !_spritesOpen,
                     moreOn: _moreOpen || _projectsOpen,
-                    // from My Projects, Blocks and Output always show their screen
-                    onBlocks: () => _editorAction(_projectsOpen ? 'showBlocks' : 'blocks'),
-                    onOutput: () => _editorAction(_projectsOpen ? 'showOutput' : 'output'),
+                    // from other screens, Blocks and Output always show theirs
+                    onBlocks: () =>
+                        _editorAction(_projectsOpen || _spritesOpen ? 'showBlocks' : 'blocks'),
+                    onSprites: () =>
+                        _spritesOpen ? setState(() => _spritesOpen = false) : _openSprites(),
+                    onOutput: () =>
+                        _editorAction(_projectsOpen || _spritesOpen ? 'showOutput' : 'output'),
                     onRun: () => _editorAction('run'),
                     onStop: () {
                       if (_ready) _snap.call('stop');
@@ -446,10 +559,12 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                   left: 76,
                   bottom: 24,
                   child: MoreMenu(
+                    onNewProject: () => _run(_startNewProject),
                     onImportLibrary: () => _run(_importLibrary),
                     onImportProject: () => _run(_importProject),
                     onProjects: () => setState(() {
                       _moreOpen = false;
+                      _spritesOpen = false;
                       _projectsOpen = true;
                     }),
                   ),
@@ -469,6 +584,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         Listener(
           onPointerDown: (_) => _page.focus(),
           child: WebViewWidget(
+            key: _webView,
             controller: _page.web,
             gestureRecognizers: {Factory(EagerGestureRecognizer.new)},
           ),
@@ -487,13 +603,18 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
               ),
             ),
           ),
+        if (_spritesOpen)
+          SpritesView(
+            key: _sprites,
+            snap: _snap,
+            onClose: () => setState(() => _spritesOpen = false),
+          ),
         if (_projectsOpen)
           ProjectsView(
             store: _store,
             openId: _projectId,
             onOpen: (project) => _run(() => _openProject(project)),
             onDelete: (project) => _run(() => _deleteProject(project)),
-            onNew: () => _run(_startNewProject),
             onImport: () => _run(_importProject),
             onClose: () => setState(() => _projectsOpen = false),
           ),

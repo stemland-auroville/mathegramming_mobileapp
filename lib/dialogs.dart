@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'native_dialogs.dart';
+
 enum SaveChoice { save, discard }
 
 Future<void> showMessage(BuildContext context, String title, String text) => showDialog<void>(
@@ -131,6 +133,65 @@ class _TextDialogState extends State<_TextDialog> {
       actions: [
         TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
         FilledButton(onPressed: _submit, child: Text(widget.action)),
+      ],
+    );
+  }
+}
+
+/// Null if the user closed it.
+Future<({String name, bool forAll})?> askForVariable(BuildContext context) =>
+    showDialog(context: context, builder: (context) => const _VariableDialog());
+
+class _VariableDialog extends StatefulWidget {
+  const _VariableDialog();
+
+  @override
+  State<_VariableDialog> createState() => _VariableDialogState();
+}
+
+class _VariableDialogState extends State<_VariableDialog> {
+  final _name = TextEditingController();
+  bool _forAll = true;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _name.text.trim();
+    if (name.isNotEmpty) Navigator.pop(context, (name: name, forAll: _forAll));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CompactDialog(
+      title: 'Make a variable',
+      width: 560,
+      beside: Segments(
+        options: const {true: 'For all sprites', false: 'Only for this one'},
+        value: _forAll,
+        onChanged: (value) => setState(() => _forAll = value),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+        FilledButton(onPressed: _submit, child: const Text('Make')),
+      ],
+      children: [
+        TextField(
+          controller: _name,
+          autofocus: true,
+          maxLength: 60,
+          decoration: const InputDecoration(
+            labelText: 'Variable name',
+            counterText: '',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _submit(),
+        ),
       ],
     );
   }

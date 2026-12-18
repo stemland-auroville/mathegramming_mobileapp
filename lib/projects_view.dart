@@ -11,7 +11,6 @@ class ProjectsView extends StatelessWidget {
     required this.openId,
     required this.onOpen,
     required this.onDelete,
-    required this.onNew,
     required this.onImport,
     required this.onClose,
   });
@@ -19,7 +18,7 @@ class ProjectsView extends StatelessWidget {
   final Store store;
   final String? openId;
   final void Function(SavedProject) onOpen, onDelete;
-  final VoidCallback onNew, onImport, onClose;
+  final VoidCallback onImport, onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -43,14 +42,6 @@ class ProjectsView extends StatelessWidget {
                   onPressed: onImport,
                   style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFE6E0E9)),
                   child: const Text('Import project'),
-                ),
-                FilledButton(
-                  onPressed: onNew,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: const Color(0xFFD0BCFF),
-                    foregroundColor: const Color(0xFF21005D),
-                  ),
-                  child: const Text('New project'),
                 ),
                 IconButton.filled(
                   onPressed: onClose,

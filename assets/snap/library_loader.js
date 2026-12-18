@@ -15,6 +15,7 @@ var LibraryLoader = (function () {
     const loader = {
         isBusy: () => false,  // true while the user drags or pans
         isRunning: () => false, // true while a program runs
+        onDone: () => {}, // everything is built
 
         get pending() {return queue.length; },
         get progress() {return total ? 1 - queue.length / total : 1; },
@@ -28,7 +29,9 @@ var LibraryLoader = (function () {
         },
 
         finishNow() {
+            if (!queue.length) {return; }
             while (queue.length) {next(); }
+            loader.onDone();
         },
 
         // finish quickly, but without freezing the page
@@ -70,7 +73,10 @@ var LibraryLoader = (function () {
         if (queue.length) {
             schedule(!fast && loader.isRunning() ? 200 : 4);
         } else {
-            total = 0;
+            if (total) {
+                total = 0;
+                loader.onDone();
+            }
             if (fast) {
                 fast.done();
                 fast = null;
@@ -84,19 +90,27 @@ var LibraryLoader = (function () {
             'mediaID' in element.attributes || element.children.some(sharesObjects));
     }
 
+    const loadCustomBlocks = SnapSerializer.prototype.loadCustomBlocks;
+    SnapSerializer.prototype.loadCustomBlocks = function (object, element, isGlobal) {
+        if (isGlobal) {LibraryCache.injectInto(object); }
+        loadCustomBlocks.apply(this, arguments);
+    };
+
     const populateCustomBlocks = SnapSerializer.prototype.populateCustomBlocks;
     SnapSerializer.prototype.populateCustomBlocks = function (object, element, isGlobal) {
         if (!isGlobal) {
             populateCustomBlocks.call(this, object, element, isGlobal);
             return;
         }
-        element.children.forEach((child, index) => {
-            if (child.tag !== 'block-definition') {return; }
-            const definition = object.globalBlocks[index],
+        const children = element.children.filter(child => child.tag === 'block-definition'),
+            first = object.globalBlocks.length - children.length; // after those of the cache
+        children.forEach((child, index) => {
+            const definition = object.globalBlocks[first + index],
                 body = child.childNamed('script'),
                 scripts = child.childNamed('scripts');
             if (!body && !scripts || sharesObjects(body) || sharesObjects(scripts)) {
                 this.populateCustomBlock(object, definition, body, scripts);
+                LibraryCache.built(definition);
             } else {
                 defer(this, object, definition, body, scripts);
             }
@@ -133,6 +147,7 @@ var LibraryLoader = (function () {
             } finally {
                 Morph.prototype.changed = changed;
             }
+            LibraryCache.built(definition);
         }
 
         ['body', 'scripts'].forEach(name =>

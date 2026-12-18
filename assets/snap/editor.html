@@ -32,14 +32,18 @@
 <script src="src/FileSaver.min.js"></script>
 <script src="src/santa.js"></script>
 <script src="library_loader.js"></script>
+<script src="library_cache.js"></script>
 <script src="gesture_layer.js"></script>
 <script src="project_saver.js"></script>
 <script src="editor.js"></script>
+<script src="native_ui.js"></script>
+<script src="sprites.js"></script>
 </head>
 <body class="view-work">
 <canvas id="world" tabindex="1"></canvas>
 
 <div id="work" class="layer">
+  <button id="sprite" aria-label="Change sprite"><img alt=""><b></b><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
   <div id="title"><b id="name">Untitled</b><span id="saved">Not saved</span></div>
   <div id="actions">
     <button id="save" aria-label="Save"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h8V3"/><path d="M8 21v-7h8v7"/></svg><span>Save</span></button>
@@ -67,6 +71,12 @@
 <div id="output" class="layer">
   <div id="status"><i></i><span>Stopped</span></div>
   <button id="closeOutput" aria-label="Back to working screen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+
+<div id="windowBar" role="toolbar" hidden>
+  <b></b>
+  <button id="windowUndo" aria-label="Undo"><svg viewBox="0 0 24 24"><path d="M8 5L4 9l4 4"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+  <div></div>
 </div>
 
 <div id="toast" class="pill" role="status"><span></span><button id="undo">Undo</button></div>

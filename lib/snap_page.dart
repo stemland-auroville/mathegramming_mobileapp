@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
@@ -65,6 +66,11 @@ class SnapPage {
       if (_android case final android?) ...[
         android.setTextZoom(100),
         android.setMediaPlaybackRequiresUserGesture(false),
+        // for importing data into a variable; iOS does this by itself
+        android.setOnShowFileSelector((_) async {
+          final path = (await FilePicker.pickFile())?.path;
+          return [if (path != null) Uri.file(path).toString()];
+        }),
       ],
       web.addJavaScriptChannel(
         'Native',

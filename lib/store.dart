@@ -122,6 +122,31 @@ class Store {
     await _writeIndex();
   }
 
+  /// Tells the editor that a library file and a saved project have the same
+  /// blocks, see assets/snap/library_cache.js. Only the latest few are kept.
+  Map<String, dynamic> get knownLibraries => _section('knownLibraries');
+
+  Future<void> addKnownLibraries(Map<String, dynamic> pairs) async {
+    final known = _section('knownLibraries')
+      ..removeWhere((file, _) => pairs.containsKey(file))
+      ..addAll(pairs);
+    while (known.length > 8) {
+      known.remove(known.keys.first);
+    }
+    await _writeIndex();
+  }
+
+  // The example project that comes with the app
+
+  bool get hasExample => _index['example'] == true;
+
+  /// Adds the example to My Projects, once: it stays away when it is deleted.
+  Future<void> addExample(String name, String xml, Uint8List thumbnail) async {
+    if (hasExample) return;
+    _index['example'] = true;
+    await saveProject(name: freeName(name), xml: xml, thumbnail: thumbnail);
+  }
+
   // Libraries that are added to every new project
 
   List<String> get libraries => _section('libraries').keys.toList();

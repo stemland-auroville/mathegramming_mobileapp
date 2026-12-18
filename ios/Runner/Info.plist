@@ -54,6 +54,10 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo to use it as a sprite or costume.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Choose a photo to use it as a sprite or costume.</string>
 	<key>UIRequiresFullScreen</key>
 	<true/>
 	<key>UILaunchStoryboardName</key>

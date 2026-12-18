@@ -64,10 +64,21 @@ var ProjectSaver = (function () {
         parts of the project: those need Snap's own numbering, from one go.
         The list of a block's own variables has a number that nothing refers to.
     */
-    function definitionText(serializer, definition) {
-        const text = serializer.serialize(definition)
+    function definitionText(definition) {
+        const text = new SnapSerializer().serialize(definition)
             .replace(/(<variables><list[^>]*?) id="\d+"/, '$1');
         return /<ref | id="| mediaID="/.test(text) ? null : text;
+    }
+
+    /*
+        Where the blocks of libraries are: from the first to the last one in a
+        category that Snap! does not have. They can have a few blocks in Snap's
+        own categories in between. Answers [start, end].
+    */
+    function libraryRange(definitions) {
+        const isOwn = definitions.map(each =>
+            SpriteMorph.prototype.customCategories.has(each.category));
+        return isOwn.includes(true) ? [isOwn.indexOf(true), isOwn.lastIndexOf(true) + 1] : [0, 0];
     }
 
     /*
@@ -78,32 +89,29 @@ var ProjectSaver = (function () {
     async function save(ide, budget) {
         const version = ide.version, scene = ide.scene,
             definitions = scene.stage.globalBlocks.slice(),
-            serializer = new SnapSerializer(),
-            texts = [], hash = newHash();
-        let sharedCount = 0, sharedSize = 0, end = performance.now() + budget;
+            [start, end] = libraryRange(definitions), texts = [], hash = newHash();
+        let sharedSize = 0, until = performance.now() + budget;
 
         for (const definition of definitions) {
-            const text = definitionText(serializer, definition);
+            const text = definitionText(definition);
             if (text === null) {return {xml: wholeProject(ide), shared: null}; }
-            // libraries come first, as they are added to a project when it starts
-            if (sharedCount === texts.length &&
-                    SpriteMorph.prototype.customCategories.has(definition.category)) {
-                sharedCount += 1;
+            if (texts.length >= start && texts.length < end) {
                 sharedSize += text.length;
                 hash.add(text);
             }
             texts.push(text);
-            if (performance.now() > end) {
+            if (performance.now() > until) {
                 await wait();
                 if (ide.version !== version || ide.scene !== scene) {return null; }
-                end = performance.now() + budget;
+                until = performance.now() + budget;
             }
         }
 
+        LibraryCache.checked(definitions, texts, version);
         const share = sharedSize >= MIN_SHARED, id = share ? hash.toString() : null;
         definitions.forEach((definition, index) => {
-            const text = !share || index >= sharedCount ? texts[index]
-                : index === 0 ? marker(id) : '';
+            const text = !share || index < start || index >= end ? texts[index]
+                : index === start ? marker(id) : '';
             Object.defineProperty(definition, 'toXML', { // for the next line only
                 value: () => text, configurable: true, enumerable: false
             });
@@ -111,7 +119,7 @@ var ProjectSaver = (function () {
         try {
             const xml = wholeProject(ide);
             if (share) {
-                last = {hash: id, text: texts.slice(0, sharedCount).join('')};
+                last = {hash: id, text: texts.slice(start, end).join('')};
             }
             return {xml: xml, shared: id};
         } finally {
@@ -122,6 +130,9 @@ var ProjectSaver = (function () {
     return {
         save: save,
         wholeProject: wholeProject,
+        definitionText: definitionText,
+        libraryRange: libraryRange,
+        newHash: newHash,
 
         // the app asks for a shared part only if it does not have it yet
         sharedText: hash => last.hash === hash ? last.text : null

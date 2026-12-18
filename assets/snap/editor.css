@@ -20,9 +20,16 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .view-work #work, .view-output #output { display: block; }
 .layer button, #tabs, #blocks { pointer-events: auto; }
 
+#sprite {
+  position: absolute; left: 12px; top: 12px; height: 44px; max-width: calc(100% - 250px - var(--right)); padding: 0 12px 0 6px; border-radius: 22px;
+  background: #1f1f22; gap: 8px; font-size: 13px;
+}
+#sprite img { width: 42px; height: 32px; padding: 3px 4px; border-radius: 16px; background: #fff; object-fit: contain; }
+#sprite b { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#sprite svg { width: 18px; height: 18px; }
 #title {
-  position: absolute; left: 12px; top: 12px; height: 32px; max-width: calc(100% - 226px - var(--right)); padding: 0 12px; border-radius: 16px;
-  background: #1f1f22; display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap;
+  position: absolute; left: 18px; top: 60px; max-width: calc(100% - 250px - var(--right)); padding: 2px 4px; border-radius: 6px;
+  background: rgba(47,47,51,.8); display: flex; align-items: center; gap: 8px; font-size: 12px; white-space: nowrap;
 }
 #title b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
 #title span { color: #b8b2bf; }
@@ -91,7 +98,7 @@ button:active { opacity: .7; }
 #grip::before { content: ""; width: 2px; height: 20px; border: solid #21005d; border-width: 0 2px; box-sizing: content-box; }
 #grip::after { content: ""; position: absolute; inset: -20px -12px; }
 #panel[hidden] ~ #grip, #panel.away ~ #grip, .dialog #grip, .lifted #grip { display: none; }
-.covered #title, .covered #actions, .covered #zoom, .covered #loading { display: none; }
+.covered #sprite, .covered #title, .covered #actions, .covered #zoom, .covered #loading { display: none; }
 
 #ghost { position: absolute; left: 0; top: 0; pointer-events: none; opacity: .85; display: none; filter: drop-shadow(0 6px 10px rgba(0,0,0,.5)); }
 #bin {
@@ -105,8 +112,20 @@ button:active { opacity: .7; }
 #bin.over { transform: scale(1.7); color: #ff5449; }
 .lifted #ghost { opacity: 1; filter: none; }
 .lifted #bin, .lifted #hint { display: flex; }
-.lifted #loading, .lifted #actions, .lifted #zoom, .lifted #toast { display: none; }
-.dialog #loading, .dialog #title, .dialog #actions, .dialog #zoom { display: none; }
+.lifted #sprite, .lifted #loading, .lifted #actions, .lifted #zoom, .lifted #toast { display: none; }
+.dialog #sprite, .dialog #windowBar, .dialog #loading, .dialog #title, .dialog #actions, .dialog #zoom { display: none; }
+/* the frame of a window that Snap! draws, such as the block editor */
+#windowBar {
+  position: absolute; left: 0; right: 0; top: 0; height: 56px; padding: 0 calc(12px + var(--right)) 0 16px; background: #2b2930;
+  display: flex; align-items: center; gap: 8px; pointer-events: auto;
+}
+#windowBar[hidden] { display: none; }
+#windowBar b { flex: 1; min-width: 0; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#windowBar div { display: flex; gap: 8px; }
+#windowBar button { height: 44px; min-width: 44px; padding: 0 16px; border-radius: 22px; color: #d0bcff; font-size: 14px; font-weight: 700; }
+#windowUndo { padding: 0 !important; color: #e6e0e9 !important; }
+#windowBar button.main { background: #d0bcff; color: #21005d; }
+.window #sprite, .window #title, .window #actions, .window #zoom, .window #loading { display: none; }
 .pill {
   position: absolute; left: 50%; transform: translateX(-50%); height: 44px; padding: 0 16px; border-radius: 22px; background: #e6e0e9;
   color: #1d1b20; display: none; align-items: center; gap: 12px; font-size: 13px; white-space: nowrap;

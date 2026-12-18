@@ -1,21 +1,28 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 
-/// The native navigation rail: Blocks, Output, Run, Stop, More.
+/// The native navigation rail: Blocks, Sprites, Output, Run, Stop, More.
 class Rail extends StatelessWidget {
   const Rail({
     super.key,
+    required this.sprite,
     required this.blocksOn,
+    required this.spritesOn,
     required this.outputOn,
     required this.moreOn,
     required this.onBlocks,
+    required this.onSprites,
     required this.onOutput,
     required this.onRun,
     required this.onStop,
     required this.onMore,
   });
 
-  final bool blocksOn, outputOn, moreOn;
-  final VoidCallback onBlocks, onOutput, onRun, onStop, onMore;
+  /// A picture of the sprite whose scripts are open.
+  final Uint8List? sprite;
+  final bool blocksOn, spritesOn, outputOn, moreOn;
+  final VoidCallback onBlocks, onSprites, onOutput, onRun, onStop, onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -33,6 +40,23 @@ class Rail extends StatelessWidget {
               label: 'Blocks',
               on: blocksOn,
               onTap: onBlocks,
+            ),
+          ),
+          _item(
+            _Destination(
+              icon: Container(
+                width: 32,
+                height: 24,
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: sprite == null ? null : Image.memory(sprite!, gaplessPlayback: true),
+              ),
+              label: 'Sprites',
+              on: spritesOn,
+              onTap: onSprites,
             ),
           ),
           _item(
@@ -94,7 +118,7 @@ class _Destination extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             spacing: 4,
             children: [
-              SizedBox.square(dimension: 24, child: Center(child: icon)),
+              SizedBox(width: 32, height: 24, child: Center(child: icon)),
               Text(
                 label,
                 maxLines: 1,

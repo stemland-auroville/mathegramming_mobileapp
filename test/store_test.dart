@@ -82,6 +82,28 @@ void main() {
     expect((await store.readDraft())!.xml, complete);
   });
 
+  test('the example is only listed, and stays deleted', () async {
+    final picture = Uint8List(1);
+    var store = await Store.openAt(folder);
+    await store.addExample('Frog', '<project/>', picture);
+    expect(store.projects.single.name, 'Frog');
+    expect(store.lastProjectId, isNull);
+
+    await store.deleteProject(store.projects.single.id);
+    store = await Store.openAt(folder);
+    await store.addExample('Frog', '<project/>', picture);
+    expect(store.projects, isEmpty);
+  });
+
+  test('the example does not take the place of earlier work', () async {
+    final store = await Store.openAt(folder);
+    final mine = await store.saveProject(name: 'Mine', xml: '<project/>');
+    await store.setLastProject(mine);
+    await store.addExample('Frog', '<project/>', Uint8List(1));
+    expect(store.projects, hasLength(2));
+    expect(store.lastProjectId, mine);
+  });
+
   test('day labels', () {
     final now = DateTime(2026, 12, 16, 0, 30);
     expect(dayLabel(DateTime(2026, 12, 16), now), 'today');

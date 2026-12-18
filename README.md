@@ -9,10 +9,16 @@ navigation rail around a web view that runs an unmodified copy of Snap!.
 | `assets/snap/editor.js`, `.html`, `.css` | Block panel, touch handling, stage view |
 | `assets/snap/canvas_setup.js` | Keeps Snap!'s canvases in main memory, so they never turn blank |
 | `assets/snap/gesture_layer.js` | Smooth panning and pinch zoom |
+| `assets/snap/native_ui.js` | Hands Snap!'s menus, dialogs, colours and file saving to the app |
+| `assets/snap/sprites.js` | What the Sprites screen does with sprites and costumes |
+| `lib/native_menu.dart`, `lib/native_dialogs.dart`, `lib/slot_dialog.dart` | The native menus and dialogs |
+| `lib/sprites_view.dart`, `lib/draw_view.dart` | The Sprites screen and the drawing screen |
 | `assets/snap/project_saver.js` | Saves projects in small steps, and library blocks only once |
 | `assets/snap/library_loader.js` | Loads the scripts of library blocks in the background |
+| `assets/snap/library_cache.js` | Moves the loaded library to the next project, instead of loading it again |
 | `assets/snap/src/` | Snap! 12.4.5, unchanged |
 | `android/.../AssetWebViewClient.kt` | Serves Snap! to the web view on Android 8 and later; elsewhere `lib/snap_server.dart` does |
+| `assets/examples/` | The frog game, which the app adds to My Projects once |
 | `assets/libraries/` | Libraries built into the app: drop in an `.xml` file |
 
 ## Run

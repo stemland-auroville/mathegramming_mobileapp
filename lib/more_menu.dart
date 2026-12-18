@@ -3,12 +3,13 @@ import 'package:flutter/material.dart';
 class MoreMenu extends StatelessWidget {
   const MoreMenu({
     super.key,
+    required this.onNewProject,
     required this.onImportLibrary,
     required this.onImportProject,
     required this.onProjects,
   });
 
-  final VoidCallback onImportLibrary, onImportProject, onProjects;
+  final VoidCallback onNewProject, onImportLibrary, onImportProject, onProjects;
 
   @override
   Widget build(BuildContext context) {
@@ -24,6 +25,12 @@ class MoreMenu extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              _entry(
+                Icons.note_add_outlined,
+                'New project',
+                'Start with an empty one',
+                onNewProject,
+              ),
               _entry(
                 Icons.library_add_outlined,
                 'Import library',

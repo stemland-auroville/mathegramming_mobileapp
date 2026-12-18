@@ -13,7 +13,8 @@ var world; // Snap! expects this global
 var SnapApp = (function () {
     const ROSE = new Color(255, 92, 122); // every library: #ff5c7a
     const SCALE = 1.2;                    // size of blocks in the working area at 100%
-    const MIN_ZOOM = 0.4, MAX_ZOOM = 2;
+    const MIN_ZOOM = 0.4, MAX_ZOOM = 2, READABLE = 0.75;
+    const TOP = 92; // px, below the names of the sprite and the project
     const MIN_PANEL = 250, DEFAULT_PANEL = 392, MIN_WORK = 210; // px
     const HOLD_MS = 400, SLOP = 8;
     const CATEGORIES = [
@@ -31,7 +32,7 @@ var SnapApp = (function () {
     let ide, view = 'work', zoom = 1,
         panelOpen = false, panelFull = false, category = 'motion', panelDirty = true,
         hasFile = false, undoTarget = null, toastTimer = 0,
-        lastState = '', lastPoll = 0, draftVersion = 0, changedAt = 0, isDrafting = false,
+        lastState = '', lastSprite = '', lastPoll = 0, draftVersion = 0, changedAt = 0, isDrafting = false,
         keyboardHeight = 0,
         panelShare = null, // of the width, or null until the user picks one
         safeRight = 0;
@@ -89,6 +90,8 @@ var SnapApp = (function () {
         } else {
             const left = panelInset() / ZOOM;
             editor.show();
+            // room to pan the first block out from under the sprite and project names
+            editor.padding = TOP / ZOOM;
             // room to pan the last block across the whole view
             editor.growth = new Point(
                 Math.max(0, this.width() - left - 80),
@@ -98,6 +101,7 @@ var SnapApp = (function () {
             editor.setExtent(new Point(this.width() - left, this.height()));
             // out of sight, yet "visible", so programs behave as usual
             stage.setPosition(new Point(this.width() + 1000, 0));
+            if (world) {windows().forEach(fitWindow); }
         }
         this.changed();
     };
@@ -143,22 +147,110 @@ var SnapApp = (function () {
         return menu;
     };
 
-    // Undo is offered in our own toast, not in Snap's tiny toolbar
-    const updateToolbar = ScriptsMorph.prototype.updateToolbar;
-    ScriptsMorph.prototype.updateToolbar = function () {
-        if (this.parentThatIsA(BlockEditorMorph)) {
-            updateToolbar.call(this);
-        }
-    };
+    // Undo is offered in our own toast and window frame, not in Snap's tiny toolbar
+    ScriptsMorph.prototype.updateToolbar = nop;
 
-    // Snap's dialogs need the whole screen at a readable size
+    // The dialogs that Snap! draws need the whole screen at a readable size
     const popUp = DialogBoxMorph.prototype.popUp;
     DialogBoxMorph.prototype.popUp = function () {
-        if (view === 'work') {
+        if (view === 'work' && !this.isNative) {
             setPanel(false);
             if (zoom < 1) {setZoom(1); }
         }
-        return popUp.apply(this, arguments);
+        const answer = popUp.apply(this, arguments);
+        if (isWindow(this)) {
+            showWindow();
+        }
+        return answer;
+    };
+
+    // Windows ------------------------------------------------------------
+
+    /*
+        The block editor and the table view hold live Snap! content. They fill
+        the screen below a title bar of our own, see showWindow().
+    */
+    const WINDOW_BAR = 56; // px, as in editor.css
+
+    function isWindow(morph) {
+        return morph instanceof BlockEditorMorph || morph instanceof TableDialogMorph;
+    }
+
+    function windows() {
+        return world.children.filter(each => isWindow(each) && each.isVisible);
+    }
+
+    function topWindow() {
+        return windows().pop() || null;
+    }
+
+    function fitWindow(morph) {
+        const left = panelInset() / ZOOM, top = WINDOW_BAR / ZOOM;
+        morph.setPosition(new Point(left, top));
+        morph.setExtent(new Point(
+            (window.innerWidth) / ZOOM - left, window.innerHeight / ZOOM - top
+        ));
+    }
+
+    [BlockEditorMorph, TableDialogMorph].forEach(kind => {
+        kind.prototype.setInitialDimensions = function () {fitWindow(this); };
+        kind.prototype.fixLayout = function () {
+            [this.label, this.buttons, this.handle].forEach(each => {
+                if (each) {each.hide(); }
+            });
+            this.removeShadow();
+            if (this.body) {
+                this.body.setPosition(this.position());
+                this.body.setExtent(this.extent());
+            }
+        };
+        kind.prototype.render = function (ctx) {
+            ctx.fillStyle = '#2f2f33';
+            ctx.fillRect(0, 0, this.width(), this.height());
+        };
+    });
+
+    let shownWindow = null;
+
+    function showWindow() {
+        const top = view === 'work' ? topWindow() : null, bar = $('windowBar');
+        bar.style.left = panelInset() + 'px';
+        bar.hidden = !top || (panelOpen && panelCovers());
+        document.body.classList.toggle('window', !!top);
+        if (top && top.handle && top.handle.isVisible) {top.handle.hide(); }
+        if (top === shownWindow) {return; }
+        shownWindow = top;
+        if (!top) {return; }
+        bar.firstElementChild.textContent = top instanceof BlockEditorMorph ?
+            'Edit \u201c' + top.definition.abstractBlockSpec().replace(/\s+/g, ' ').trim() + '\u201d'
+            : 'Table';
+        $('windowUndo').hidden = !(top instanceof BlockEditorMorph);
+        $('windowUndo').style.display = $('windowUndo').hidden ? 'none' : '';
+        bar.lastElementChild.replaceChildren(...top.buttons.children.slice().reverse().map(each => {
+            const isMain = each.action === 'ok',
+                button = element('button', isMain ? 'main' : '', isMain ? 'Done' : each.labelString.trim());
+            button.onclick = () => {
+                world.stopEditing();
+                each.trigger();
+                ide.recordUnsavedChanges();
+                showWindow();
+                if (each.action === 'updateDefinition') {toast('Applied'); }
+            };
+            return button;
+        }));
+    }
+
+    // The value of a variable has a menu on the Output screen, unlike in Snap's
+    // own presentation mode
+    const watcherMenu = WatcherMorph.prototype.userMenu;
+    WatcherMorph.prototype.userMenu = function () {
+        const was = ide.isAppMode;
+        ide.isAppMode = false;
+        try {
+            return watcherMenu.call(this);
+        } finally {
+            ide.isAppMode = was;
+        }
     };
 
     // Snap! keeps a hidden text field focused, to hear a real keyboard. The
@@ -278,19 +370,20 @@ var SnapApp = (function () {
         return ide.spriteEditor.contents;
     }
 
-    function zoomToFit() {
+    // smallest: fits less than everything, rather than be too small to read
+    function zoomToFit(smallest) {
         const all = scripts().children.filter(m => m.isVisible);
         if (!all.length) {return setZoom(1); }
         const box = all.map(m => m.fullBounds()).reduce((a, b) => a.merge(b)),
             wide = window.innerWidth - panelInset();
-        setZoom(Math.min(
+        setZoom(Math.max(smallest || MIN_ZOOM, Math.min(
             1,
             (wide - 48) / box.width(),
-            (window.innerHeight - 120) / box.height()
-        ));
+            (window.innerHeight - 148) / box.height()
+        )));
         const now = all.map(m => m.fullBounds()).reduce((a, b) => a.merge(b)),
             frame = ide.spriteEditor;
-        pan(frame, frame.left() + 24 / ZOOM - now.left(), 60 / ZOOM - now.top());
+        pan(frame, frame.left() + 24 / ZOOM - now.left(), TOP / ZOOM - now.top());
     }
 
     // Touch --------------------------------------------------------------
@@ -622,14 +715,50 @@ var SnapApp = (function () {
 
     // Block panel --------------------------------------------------------
 
+    const SLIDE = {duration: 220, easing: 'cubic-bezier(.2, 0, 0, 1)'};
+    let sliding = [];
+
+    // The panel moves in from the left, and the scripts make room for it. Both
+    // already are in their new place, so this only moves pictures.
+    function slidePanel(open, inset) {
+        const panel = $('panel'), grip = $('grip'), width = panel.offsetWidth;
+        sliding.forEach(each => each.cancel());
+        if (view !== 'work' || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            sliding = [];
+            return false;
+        }
+        const path = [{transform: 'translateX(' + -(width + 8) + 'px)'}, {transform: 'none'}];
+        if (!open) {path.reverse(); }
+        sliding = [panel, grip].map(each => each.animate(path, SLIDE));
+        if (inset) {
+            sliding.push($('world').animate([
+                {transform: 'translateX(' + (open ? -inset : inset) + 'px)'}, {transform: 'none'}
+            ], SLIDE));
+        }
+        return sliding[0];
+    }
+
     function setPanel(open, full) {
+        const was = panelOpen, oldInset = panelInset();
         panelOpen = open;
         if (full !== undefined) {panelFull = full; }
-        $('panel').hidden = !open;
+        const wasAway = $('panel').classList.contains('away');
+        if (open || !was) {$('panel').hidden = !open; }
         $('panel').classList.remove('away');
         layoutPanel();
         if (open) {renderPanel(); }
         if (view === 'work') {ide.fixLayout(); }
+        if (open && !was) {
+            slidePanel(true, panelInset());
+        } else if (was && !open) {
+            const slide = !wasAway && slidePanel(false, oldInset);
+            if (slide) {
+                slide.onfinish = () => {if (!panelOpen) {$('panel').hidden = true; } };
+            } else {
+                $('panel').hidden = true;
+            }
+        }
+        showWindow();
         sendState();
     }
 
@@ -885,14 +1014,23 @@ var SnapApp = (function () {
     function addBlock(template) {
         if (panelCovers()) {setPanel(false); }
         $('toast').classList.remove('on');
-        const area = scripts(), frame = ide.spriteEditor, block = copyOfTemplate(template),
-            target = area.selectForEdit(),
+        const open = topWindow(),
+            area = open instanceof BlockEditorMorph ? open.body.contents : scripts();
+        placeBlock(
+            copyOfTemplate(template), area, null, {origin: ide.palette.contents, position: new Point()}
+        );
+    }
+
+    // puts a block or comment on a free spot, best of all at "wish"
+    function placeBlock(block, area, wish, origin) {
+        const target = area.selectForEdit(), frame = area.parentThatIsA(ScrollFrameMorph),
             taken = target.children.map(each => each.fullBounds().expandBy(6)),
             size = block.fullBounds().extent(),
-            left = frame.left() + 24, top = frame.top() + 64 / ZOOM,
+            left = frame.left() + 24,
+            top = frame.top() + (frame === ide.spriteEditor ? TOP : 12) / ZOOM,
             right = Math.max(left + 1, frame.right() - size.x - 12),
             bottom = frame.bottom() - size.y - 12;
-        let spot = null;
+        let spot = wish && !taken.some(each => each.intersects(wish.extent(size))) ? wish : null;
         for (let x = left; x < right && !spot; x += 40) {
             for (let y = top; y < bottom && !spot; y += 10) {
                 const here = new Point(x, y), box = here.extent(size);
@@ -904,10 +1042,10 @@ var SnapApp = (function () {
         }
         target.add(block);
         block.setPosition(spot);
-        block.fixBlockColor();
+        if (block.fixBlockColor) {block.fixBlockColor(); }
         target.clearDropInfo();
         target.lastDroppedBlock = block;
-        target.recordDrop({origin: ide.palette.contents, position: new Point()});
+        target.recordDrop(origin);
         block.justDropped();
         target.adjustBounds();
         if (block.bottom() > frame.bottom()) {
@@ -934,22 +1072,36 @@ var SnapApp = (function () {
             if (world.activeMenu) {world.activeMenu.destroy(); }
             view = next;
             document.body.className = 'view-' + next;
+            document.body.classList.toggle('covered', panelOpen && panelCovers());
             $('toast').classList.remove('on');
             ide.toggleAppMode();
             applyZoom(next === 'output' ? 1 : zoom);
             world.children.forEach(each => {
-                if (each instanceof DialogBoxMorph) {
+                if (each instanceof DialogBoxMorph && !each.isNative) {
                     each[next === 'output' ? 'hide' : 'show']();
                 }
             });
             world.keyboardFocus = ide.stage;
             if (next === 'work' && panelOpen && panelDirty) {renderPanel(); }
+            showWindow();
         }
         sendState();
     }
 
+    // the sprite whose scripts are on the screen
+    function sendSprite() {
+        const key = Sprites.currentKey();
+        if (key === lastSprite) {return; }
+        lastSprite = key;
+        const sprite = Sprites.current();
+        $('sprite').children[0].src = sprite.picture;
+        $('sprite').children[1].textContent = sprite.name;
+        post(Object.assign({type: 'sprite'}, sprite));
+    }
+
     function sendState() {
         if (!ide || !ide.stage) {return; }
+        sendSprite();
         const running = ide.stage.threads.processes.length > 0,
             saved = hasFile && !ide.hasUnsavedEdits(),
             name = ide.getProjectName() || 'Untitled',
@@ -995,8 +1147,9 @@ var SnapApp = (function () {
         clearKeyboard();
         showLoading();
         document.body.classList.toggle('dialog', world.children.some(each =>
-            each instanceof DialogBoxMorph && each.isVisible
+            each instanceof DialogBoxMorph && each.isVisible && !isWindow(each)
         ));
+        showWindow();
         if (panelOpen && panelDirty && view === 'work' && !world.hand.children.length) {
             renderPanel();
         }
@@ -1084,30 +1237,52 @@ var SnapApp = (function () {
             ['lists', 'other'].includes(name.toLowerCase()) ? name + ' library' : name;
     }
 
-    // the categories a library needs; assign also puts stray blocks into "label"
+    /*
+        Where a library's block goes: into the library's own category, if it has
+        any. Such a library may also place blocks in Snap's categories, like
+        Operators, and they stay there. All others go into "label".
+    */
+    function categoryFor(category, own, label) {
+        return own.has(category) ||
+            (own.size && CATEGORIES.some(each => each[0] === category)) ?
+                category : label;
+    }
+
+    // the library's own categories that have blocks in them
+    function ownCategories(names, blockCategories) {
+        return new Set(names.filter(each => blockCategories.includes(each)));
+    }
+
+    // the new categories a library needs; assign also puts its blocks into them
     function categoriesOf(model, label, assign) {
         const palette = model.childNamed('palette'),
-            own = palette ?
-                palette.childrenNamed('category').map(each => each.attributes.name) : [],
+            own = ownCategories(
+                palette ?
+                    palette.childrenNamed('category').map(each => each.attributes.name) : [],
+                blockDefinitions(model).map(each => each.attributes.category)
+            ),
             used = new Set();
         blockDefinitions(model).forEach(each => {
-            const name = own.includes(each.attributes.category) ?
-                each.attributes.category : label;
+            const name = categoryFor(each.attributes.category, own, label);
             if (assign) {each.attributes.category = name; }
             if (each.attributes.helper !== 'true') {used.add(name); }
         });
         blockDefinitions(model).forEach(each => { // helpers may be all there is
-            used.add(own.includes(each.attributes.category) ? each.attributes.category : label);
+            used.add(categoryFor(each.attributes.category, own, label));
         });
-        return Array.from(used);
+        return newCategories(used);
+    }
+
+    function newCategories(used) {
+        return Array.from(used).filter(name => !CATEGORIES.some(each => each[0] === name));
     }
 
     /*
         A library that was saved as a project can need its sprites: blocks "tell"
         them by name and switch to their costumes. Add them without their scripts,
-        and give the current sprite the same costumes.
+        and give the current sprite the same costumes, unless it has its own look.
     */
-    function addHelperSprites(sprites) {
+    function addHelperSprites(sprites, withCostumes) {
         const isNew = sprites.filter(each =>
                 !ide.sprites.asArray().some(sprite => sprite.name === each.attributes.name)
             ),
@@ -1121,7 +1296,7 @@ var SnapApp = (function () {
             if (!list) {return; }
             list.childrenNamed('item').forEach(item => {
                 const costume = item.childNamed('costume');
-                if (costume && !current.costumes.asArray().some(each =>
+                if (costume && withCostumes && !current.costumes.asArray().some(each =>
                         each.name === costume.attributes.name)) {
                     current.costumes.add(ide.serializer.loadValue(costume, current));
                 }
@@ -1137,18 +1312,19 @@ var SnapApp = (function () {
     function categoriesInText(library) {
         const unescape = text => XML_Element.prototype.unescape(text),
             palette = /<palette>(.*?)<\/palette>/s.exec(library.xml),
-            own = new Set(Array.from(
+            names = Array.from(
                 (palette ? palette[1] : '').matchAll(/<category [^>]*?name="([^"]*)"/g),
                 match => unescape(match[1])
-            )),
+            ),
+            blockCategories = Array.from(
+                library.xml.matchAll(/<block-definition [^>]*>/g),
+                ([tag]) => unescape((/ category="([^"]*)"/.exec(tag) || ['', ''])[1])
+            ),
+            own = ownCategories(names, blockCategories),
             label = libraryCategory(library.name),
             used = new Set();
-        for (const [tag] of library.xml.matchAll(/<block-definition [^>]*>/g)) {
-            const match = / category="([^"]*)"/.exec(tag),
-                name = match && unescape(match[1]);
-            used.add(own.has(name) ? name : label);
-        }
-        return Array.from(used);
+        blockCategories.forEach(each => used.add(categoryFor(each, own, label)));
+        return newCategories(used);
     }
 
     function hasLibrary(library) {
@@ -1159,11 +1335,13 @@ var SnapApp = (function () {
     }
 
     // add the libraries that the project does not have yet
-    function addLibraries(libraries) {
+    function addLibraries(libraries, isNew) {
         const failed = [];
         (libraries || []).forEach(library => {
             try {
-                if (!hasLibrary(library)) {api.importLibrary(library); }
+                if (!hasLibrary(library)) {
+                    api.importLibrary(Object.assign({withCostumes: isNew}, library));
+                }
             } catch (err) {
                 console.error(library.name, err);
                 failed.push(library.name);
@@ -1188,7 +1366,7 @@ var SnapApp = (function () {
         undoTarget = null;
         panelDirty = true;
         show('work');
-        zoomToFit();
+        zoomToFit(READABLE);
         $('boot').style.display = 'none';
     }
 
@@ -1225,13 +1403,15 @@ var SnapApp = (function () {
 
         newProject({libraries}) {
             ide.stopAllScripts();
+            LibraryCache.beforeOpening();
             LibraryLoader.begin();
             SpriteMorph.prototype.initBlocks();
             ide.newProject();
             hasFile = false;
-            const failed = addLibraries(libraries);
+            const failed = addLibraries(libraries, true);
             setPanel(false);
             opened('');
+            LibraryCache.opened(ide.version);
             return {failed: failed};
         },
 
@@ -1244,18 +1424,21 @@ var SnapApp = (function () {
                 throw new Error('This is not a Snap! project file.');
             }
             ide.stopAllScripts();
+            const rest = LibraryCache.beforeOpening(fromRoot(xml));
             SpriteMorph.prototype.initBlocks();
             const keepOld = LibraryLoader.begin();
+            LibraryCache.opening(fromRoot(xml));
             let project;
             try {
-                project = loadProject(tag, fromRoot(xml));
+                project = loadProject(tag, rest);
             } catch (err) {
+                LibraryCache.stayWith(ide.stage);
                 keepOld();
                 throw err;
             }
             ide.openProject(project);
             hasFile = !!saved;
-            const failed = addLibraries(libraries);
+            const failed = addLibraries(libraries, false);
             setPanel(false);
             opened(name || ide.getProjectName());
             if (edited) {
@@ -1263,7 +1446,15 @@ var SnapApp = (function () {
                 draftVersion = 0; // not on this device yet, so keep a draft
             }
             sendState();
+            LibraryCache.opened(ide.version);
             return {failed: failed};
+        },
+
+        // show the scripts of a sprite, from the Sprites screen
+        openSprite(args) {
+            Sprites.api.openSprite(args);
+            show('work');
+            zoomToFit(READABLE);
         },
 
         /*
@@ -1271,13 +1462,20 @@ var SnapApp = (function () {
             Blocks that already are in a category of their own stay in it, the
             others go into one that is named after the library.
         */
-        importLibrary({xml, name}) {
-            const {model, sprites} = libraryModel(xml),
+        importLibrary({xml, name, withCostumes = true}) {
+            // blocks that are built already only need the rest of the file
+            const ready = LibraryCache.forImport(xml, ide.stage),
+                {model, sprites} = ready && ready.file || libraryModel(xml),
                 label = libraryCategory(name),
-                names = categoriesOf(model, label, true),
+                names = ready && ready.names || categoriesOf(model, label, true),
+                entry = ready ? null : LibraryCache.importing(xml),
                 categories = SpriteMorph.prototype.customCategories,
                 before = new Map(categories);
             let blocks;
+            if (ready) {
+                model.children = model.children.filter(each => each.tag !== 'block-definition');
+                Object.assign(ready, {file: {model: model, sprites: sprites}, names: names});
+            }
             names.forEach(each => categories.set(each, ROSE));
             try {
                 blocks = ide.serializer.loadBlocksModel(model, ide.stage);
@@ -1289,13 +1487,15 @@ var SnapApp = (function () {
             Array.from(categories.keys()).forEach(key => {
                 if (!names.includes(key) && !before.has(key)) {categories.delete(key); }
             });
+            if (ready) {blocks.global = ready.definitions; } else {entry.definitions = blocks.global; }
             const known = new Set(ide.stage.globalBlocks.map(def => def.blockSpec()));
             if (blocks.global.some(def => known.has(def.blockSpec()))) {
                 LibraryLoader.finishNow(); // blocks get replaced: see library_loader.js
             }
             ide.refreshPalette = nop; // once at the end is enough
             try {
-                blocks.global.forEach(def => {
+                if (ready) {LibraryCache.move(ready, ide.stage); }
+                (ready ? [] : blocks.global).forEach(def => {
                     def.receiver = ide.stage;
                     ide.stage.globalBlocks.push(def);
                     ide.stage.replaceDoubleDefinitionsFor(def);
@@ -1310,7 +1510,7 @@ var SnapApp = (function () {
             });
             if (blocks.data) {ide.globalVariables.merge(blocks.data); }
             if (blocks.localData) {ide.currentSprite.variables.merge(blocks.localData); }
-            addHelperSprites(sprites);
+            addHelperSprites(sprites, withCostumes);
             ide.flushBlocksCache();
             ide.createCategories();
             ide.refreshPalette();
@@ -1371,17 +1571,20 @@ var SnapApp = (function () {
             sendState();
         },
 
-        addVariable({name}) {
+        // global: for all sprites, else only for the current one
+        addVariable({name, global}) {
             const sprite = ide.currentSprite;
             if (ide.globalVariables.names(true).includes(name) ||
                     sprite.variables.names(true).includes(name)) {
                 throw new Error('There is already a variable called "' + name + '".');
             }
-            sprite.addVariable(name, true);
-            sprite.toggleVariableWatcher(name, true);
+            sprite.addVariable(name, global);
+            sprite.toggleVariableWatcher(name, global);
             ide.flushBlocksCache('variables');
             ide.refreshPalette();
-            sprite.recordUserEdit('palette', 'variable', 'global', 'new', name);
+            sprite.recordUserEdit(
+                'palette', 'variable', global ? 'global' : 'local', 'new', name
+            );
         },
 
         deleteVariable({name}) {
@@ -1395,11 +1598,29 @@ var SnapApp = (function () {
             toast(text);
         },
 
+        // what the user chose in a native menu or dialog, see native_ui.js
+        answer({id, value}) {
+            NativeUI.answer(id, value);
+        },
+
+        previewAnswer({id, value}) {
+            return NativeUI.preview(id, value);
+        },
+
+        playNote({note, instrument}) {
+            NativeUI.playNote(note, instrument);
+        },
+
         // the right edge of the page can be under a camera cutout
         safeArea({right}) {
             document.documentElement.style.setProperty('--right', right + 'px');
             safeRight = right;
             ide.fixLayout();
+        },
+
+        // which library file has which blocks, from earlier
+        knownLibraries({pairs}) {
+            LibraryCache.setKnown(pairs);
         },
 
         setPanelWidth({value}) {
@@ -1418,7 +1639,8 @@ var SnapApp = (function () {
     async function call(id, method, args) {
         wake();
         try {
-            post({type: 'reply', id: id, value: (await api[method](args || {})) ?? null});
+            const action = api[method] || Sprites.api[method];
+            post({type: 'reply', id: id, value: (await action(args || {})) ?? null});
         } catch (err) {
             console.error(err);
             post({type: 'reply', id: id, error: String(err && err.message || err)});
@@ -1516,14 +1738,43 @@ var SnapApp = (function () {
         });
         ide.openIn(world);
 
+        Object.assign(NativeUI.host, {
+            post: post,
+            toast: toast,
+            changed: () => ide.recordUnsavedChanges(),
+            deleted(area, isBlock) {
+                undoTarget = isBlock ? area : null;
+                toast(isBlock ? 'Block deleted' : 'Comment deleted', isBlock);
+            },
+            // Snap! hangs a copy on the mouse pointer: put it near the original
+            placed(anchor, area) {
+                const hand = world.hand, origin = hand.grabOrigin, held = emptyHand(hand),
+                    top = anchor instanceof BlockMorph ? anchor.topBlock() : anchor,
+                    isScripts = anchor instanceof ScriptsMorph;
+                placeBlock(
+                    held, area || scripts(),
+                    isScripts ? hand.position()
+                        : new Point(top.left() + 16, top.fullBounds().bottom() + 16),
+                    origin
+                );
+                if (isScripts && held instanceof CommentMorph) {
+                    held.contents.edit();
+                    held.contents.selectAll();
+                }
+            }
+        });
+
+        LibraryLoader.onDone = () => LibraryCache.capture(ide);
+        LibraryCache.onKnown = pairs => post({type: 'libraryKnown', pairs: pairs});
         LibraryLoader.isBusy = () => !!gesture || world.hand.children.length > 0;
         LibraryLoader.isRunning = () => ide.stage.threads.processes.length > 0;
 
+        $('sprite').onclick = () => post({type: 'sprites'});
         $('save').onclick = () => post({type: 'save'});
         $('export').onclick = () => post({type: 'export'});
         $('zoomIn').onclick = () => setZoom((Math.floor(zoom * 4 + 0.01) + 1) / 4);
         $('zoomOut').onclick = () => setZoom(Math.max(0.5, (Math.ceil(zoom * 4 - 0.01) - 1) / 4));
-        $('zoomFit').onclick = zoomToFit;
+        $('zoomFit').onclick = () => zoomToFit();
         ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend',
             'keydown', 'input',
             'wheel', 'resize', 'focus'].forEach(type =>
@@ -1538,6 +1789,10 @@ var SnapApp = (function () {
 
         enablePanelGrip();
         $('closeOutput').onclick = () => show('work');
+        $('windowUndo').onclick = () => {
+            const top = topWindow();
+            if (top && top.body.contents.undrop) {top.body.contents.undrop(); }
+        };
         $('undo').onclick = () => {
             $('toast').classList.remove('on');
             if (undoTarget) {
