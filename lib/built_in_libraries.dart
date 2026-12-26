@@ -11,6 +11,7 @@ Future<List<Library>> loadBuiltInLibraries() async {
         {
           'name': path.split('/').last.replaceFirst(RegExp(r'\.xml$', caseSensitive: false), ''),
           'xml': await rootBundle.loadString(path, cache: false),
+          'builtIn': 'yes', // for analytics: its block names may be sent, see editor.js
         },
   ];
 }

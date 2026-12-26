@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:snapapp/platform/files_io.dart';
 import 'package:snapapp/projects_view.dart';
 import 'package:snapapp/store.dart';
 
@@ -12,7 +13,7 @@ void main() {
   tearDown(() => folder.deleteSync(recursive: true));
 
   test('projects survive a restart and can be overwritten and deleted', () async {
-    var store = await Store.openAt(folder);
+    var store = await Store.openWith(FolderFiles(folder));
     final id = await store.saveProject(
       name: 'Spiral',
       xml: '<project a="é"/>',
@@ -21,7 +22,7 @@ void main() {
     await store.setLastProject(id);
     await store.setPanelWidth(0.5);
 
-    store = await Store.openAt(folder);
+    store = await Store.openWith(FolderFiles(folder));
     expect(store.lastProjectId, id);
     expect(store.panelWidth, 0.5);
     expect(store.projects.single.name, 'Spiral');
@@ -38,7 +39,7 @@ void main() {
   });
 
   test('importing a library again replaces it', () async {
-    final store = await Store.openAt(folder);
+    final store = await Store.openWith(FolderFiles(folder));
     await store.saveLibrary('My / Library', 'one', ['Shapes']);
     await store.saveLibrary('My / Library', 'two', ['Shapes']);
     expect(store.libraryWith('Shapes'), 'My / Library');
@@ -50,7 +51,7 @@ void main() {
   });
 
   test('a draft can be read back and cleared', () async {
-    final store = await Store.openAt(folder);
+    final store = await Store.openWith(FolderFiles(folder));
     expect(await store.readDraft(), isNull);
     await store.saveDraft(const Draft(projectId: null, name: 'A', xml: '<project/>'));
     expect((await store.readDraft())!.xml, '<project/>');
@@ -59,7 +60,7 @@ void main() {
   });
 
   test('a library is stored once and put back into each project', () async {
-    var store = await Store.openAt(folder);
+    var store = await Store.openWith(FolderFiles(folder));
     await store.saveShared('a1-b2', r'<block $1 é/>');
     await store.saveShared('old', '<old/>');
     const xml = '<project><blocks><!--shared:a1-b2--><mine/></blocks></project>';
@@ -67,7 +68,7 @@ void main() {
     final one = await store.saveProject(name: 'One', xml: xml);
     final two = await store.saveProject(name: 'Two', xml: xml);
 
-    store = await Store.openAt(folder); // also clears what nothing uses
+    store = await Store.openWith(FolderFiles(folder)); // also clears what nothing uses
     expect(await store.hasShared('old'), isFalse);
     expect(await store.readProject(one), complete);
     await store.deleteProject(one);
@@ -77,26 +78,26 @@ void main() {
     await store.saveDraft(const Draft(projectId: null, name: 'A', xml: xml));
     await store.deleteProject(two);
     await store.saveShared('other', '<other/>');
-    store = await Store.openAt(folder);
+    store = await Store.openWith(FolderFiles(folder));
     expect(await store.hasShared('other'), isFalse);
     expect((await store.readDraft())!.xml, complete);
   });
 
   test('the example is only listed, and stays deleted', () async {
     final picture = Uint8List(1);
-    var store = await Store.openAt(folder);
+    var store = await Store.openWith(FolderFiles(folder));
     await store.addExample('Frog', '<project/>', picture);
     expect(store.projects.single.name, 'Frog');
     expect(store.lastProjectId, isNull);
 
     await store.deleteProject(store.projects.single.id);
-    store = await Store.openAt(folder);
+    store = await Store.openWith(FolderFiles(folder));
     await store.addExample('Frog', '<project/>', picture);
     expect(store.projects, isEmpty);
   });
 
   test('the example does not take the place of earlier work', () async {
-    final store = await Store.openAt(folder);
+    final store = await Store.openWith(FolderFiles(folder));
     final mine = await store.saveProject(name: 'Mine', xml: '<project/>');
     await store.setLastProject(mine);
     await store.addExample('Frog', '<project/>', Uint8List(1));

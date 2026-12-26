@@ -1,4 +1,4 @@
-# Snap App
+# Mathegramming
 
 Snap! 12.4.5 for phones and tablets, in landscape. A Flutter app with a native
 navigation rail around a web view that runs an unmodified copy of Snap!.
@@ -49,3 +49,24 @@ Then build, for Google Play or to install directly:
 
     flutter build appbundle --release
     flutter build apk --release
+
+## Web version
+
+The same app runs in a browser. In a window at least 1000 px wide it shows the
+stage and the sprites beside the scripts, with a top bar for New, Open,
+Download and Save; a narrower window gets the phone layout. Projects are kept
+in the browser's own storage (IndexedDB, see `web/files.js`), so they stay in
+that browser only.
+
+What differs from the phone app is in `lib/platform/`: Snap! runs in a frame
+of the page (`snap_page_web.dart`) instead of a web view, and files go to the
+browser instead of a folder.
+
+```bash
+flutter build web --release
+firebase deploy --only hosting --project <your Firebase project id>
+```
+
+`firebase.json` makes browsers check for a new version on every visit (a
+small "not changed" answer when nothing changed), so an update reaches
+everyone at once, while pictures and fonts are kept for a week.

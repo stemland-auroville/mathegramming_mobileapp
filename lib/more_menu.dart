@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 class MoreMenu extends StatelessWidget {
@@ -7,9 +8,10 @@ class MoreMenu extends StatelessWidget {
     required this.onImportLibrary,
     required this.onImportProject,
     required this.onProjects,
+    required this.onAbout,
   });
 
-  final VoidCallback onNewProject, onImportLibrary, onImportProject, onProjects;
+  final VoidCallback onNewProject, onImportLibrary, onImportProject, onProjects, onAbout;
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +47,13 @@ class MoreMenu extends StatelessWidget {
                 onImportProject,
               ),
               const Divider(height: 9, indent: 16, endIndent: 16, color: Color(0xFF49454F)),
-              _entry(Icons.grid_view_outlined, 'My Projects', 'Saved on this device', onProjects),
+              _entry(
+                Icons.grid_view_outlined,
+                'My Projects',
+                kIsWeb ? 'Saved in this browser' : 'Saved on this device',
+                onProjects,
+              ),
+              _entry(Icons.info_outline, 'About', 'Privacy, terms, licences, version', onAbout),
             ],
           ),
         ),

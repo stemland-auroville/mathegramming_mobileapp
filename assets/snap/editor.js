@@ -1,5 +1,5 @@
 /*
-    Snap App editor layer.
+    Mathegramming editor layer.
 
     Runs on top of an unmodified copy of Snap! (see src/). It
       - shows only the scripting area ("work") or only the stage ("output"),
@@ -15,6 +15,7 @@ var SnapApp = (function () {
     const SCALE = 1.2;                    // size of blocks in the working area at 100%
     const MIN_ZOOM = 0.4, MAX_ZOOM = 2, READABLE = 0.75;
     const TOP = 92; // px, below the names of the sprite and the project
+    const DESK = 512, DESK_TOP = 76; // px, the column with the stage on computers
     const MIN_PANEL = 250, DEFAULT_PANEL = 392, MIN_WORK = 210; // px
     const HOLD_MS = 400, SLOP = 8;
     const CATEGORIES = [
@@ -35,13 +36,79 @@ var SnapApp = (function () {
         lastState = '', lastSprite = '', lastPoll = 0, draftVersion = 0, changedAt = 0, isDrafting = false,
         keyboardHeight = 0,
         panelShare = null, // of the width, or null until the user picks one
-        safeRight = 0;
+        safeRight = 0,
+        deskOn = false, lastDesk = ''; // the layout for computers, see api.desk()
 
     function post(message) {
         if (window.Native) {
             window.Native.postMessage(JSON.stringify(message));
         }
     }
+
+    // Analytics -----------------------------------------------------------
+    // lib/monitoring/analytics_manager.dart decides what is sent, if anything.
+    // Nothing a user typed is sent: names of their own blocks and categories
+    // become "custom".
+
+    const builtIn = {specs: new Set(), categories: new Set()};
+    let hadFirstBlock = false;
+
+    function track(name, params) {
+        post({type: 'analytics', name: name, params: params || {}});
+    }
+
+    // the blocks and categories of the libraries that come with the app
+    function learnBuiltIn(xml) {
+        const decode = text => text.replace(/&(apos|quot|lt|gt|amp);/g, (_, entity) =>
+            ({apos: "'", quot: '"', lt: '<', gt: '>', amp: '&'})[entity]);
+        for (const match of xml.matchAll(/<block-definition s="([^"]*)"[^>]*category="([^"]*)"/g)) {
+            builtIn.specs.add(decode(match[1]));
+            builtIn.categories.add(decode(match[2]));
+        }
+    }
+
+    function safeCategory(name) {
+        return CATEGORIES.some(each => each[0] === name) || builtIn.categories.has(name) ?
+            name : 'custom';
+    }
+
+    function blockUsage(block) {
+        if (block.isCustomBlock) {
+            const definition = block.definition;
+            return definition && builtIn.specs.has(definition.spec) ? {
+                block_name: definition.abstractBlockSpec().replace(/\s+/g, ' ').trim().slice(0, 100),
+                category: safeCategory(definition.category), source: 'library'
+            } : {block_name: 'custom', category: 'custom', source: 'custom'};
+        }
+        return {
+            block_name: block.selector || 'other', category: safeCategory(block.category),
+            source: 'snap'
+        };
+    }
+
+    function hasScripts() {
+        return [ide.stage].concat(ide.sprites.asArray()).some(each =>
+            each.scripts.children.some(child => child instanceof BlockMorph));
+    }
+
+    function trackBlockUsed(block) {
+        if (!hadFirstBlock && !hasScripts()) {track('first_block_added'); }
+        hadFirstBlock = true;
+        track('block_used', blockUsage(block));
+    }
+
+    const handleError = Process.prototype.handleError;
+    Process.prototype.handleError = function (error, element) {
+        const block = element instanceof BlockMorph ? element : null;
+        track('program_error', {category: block ? safeCategory(block.category) : 'other'});
+        return handleError.apply(this, arguments);
+    };
+
+    const recordUserEdit = SpriteMorph.prototype.recordUserEdit;
+    SpriteMorph.prototype.recordUserEdit = StageMorph.prototype.recordUserEdit = function () {
+        if (arguments[1] === 'custom block' && arguments[3] === 'new') {track('custom_block_made'); }
+        return recordUserEdit.apply(this, arguments);
+    };
 
     // Snap! configuration ------------------------------------------------
 
@@ -88,19 +155,24 @@ var SnapApp = (function () {
             )));
             stage.setCenter(this.center());
         } else {
-            const left = panelInset() / ZOOM;
+            const left = panelInset() / ZOOM, right = deskOn ? DESK / ZOOM : 0;
             editor.show();
             // room to pan the first block out from under the sprite and project names
             editor.padding = TOP / ZOOM;
             // room to pan the last block across the whole view
             editor.growth = new Point(
-                Math.max(0, this.width() - left - 80),
+                Math.max(0, this.width() - left - right - 80),
                 Math.max(0, this.height() - 80)
             );
             editor.setPosition(new Point(left, 0));
-            editor.setExtent(new Point(this.width() - left, this.height()));
-            // out of sight, yet "visible", so programs behave as usual
-            stage.setPosition(new Point(this.width() + 1000, 0));
+            editor.setExtent(new Point(this.width() - left - right, this.height()));
+            if (deskOn) { // beside the scripts, at full size
+                stage.setScale((DESK - 32) / ZOOM / stage.dimensions.x);
+                stage.setPosition(new Point(this.width() - right + 16 / ZOOM, DESK_TOP / ZOOM));
+            } else {
+                // out of sight, yet "visible", so programs behave as usual
+                stage.setPosition(new Point(this.width() + 1000, 0));
+            }
             if (world) {windows().forEach(fitWindow); }
         }
         this.changed();
@@ -277,17 +349,23 @@ var SnapApp = (function () {
         return panelOpen && !panelCovers() ? panelWidth() : 0;
     }
 
+    // the width of the page apart from the stage column
+    function room() {
+        return window.innerWidth - (deskOn ? DESK : 0);
+    }
+
     function panelWidth() {
-        const width = window.innerWidth;
+        const width = room();
         if (panelFull) {return width; }
         return Math.round(Math.max(MIN_PANEL, Math.min(
-            width, panelShare === null ? Math.max(width / 2, DEFAULT_PANEL) : panelShare * width
+            width, panelShare === null ? (deskOn ? DEFAULT_PANEL : Math.max(width / 2, DEFAULT_PANEL))
+                : panelShare * width
         )));
     }
 
     // too little of the working screen is left to drop a block on
     function panelCovers() {
-        return window.innerWidth - panelWidth() < MIN_WORK;
+        return room() - panelWidth() < MIN_WORK;
     }
 
     function layoutPanel() {
@@ -297,8 +375,8 @@ var SnapApp = (function () {
         panel.style.setProperty('--cols', Math.max(3, Math.floor((width - 8) / 76)));
         panel.classList.toggle('full', panelFull);
         panel.classList.toggle('wide', wide);
-        grip.style.left = Math.min(width, window.innerWidth - safeRight - 12) + 'px';
-        grip.setAttribute('aria-valuenow', Math.round(100 * width / window.innerWidth));
+        grip.style.left = Math.min(width, room() - safeRight - 12) + 'px';
+        grip.setAttribute('aria-valuenow', Math.round(100 * width / room()));
         document.body.classList.toggle('covered', panelOpen && panelCovers());
     }
 
@@ -314,7 +392,7 @@ var SnapApp = (function () {
         });
         grip.addEventListener('pointermove', event => {
             if (!drag || event.pointerId !== drag.id) {return; }
-            const x = event.clientX - drag.offset, width = window.innerWidth;
+            const x = event.clientX - drag.offset, width = room();
             panelFull = x > width - 40 - safeRight;
             if (!panelFull) {panelShare = Math.max(MIN_PANEL, x) / width; }
             cancelAnimationFrame(frame);
@@ -706,6 +784,7 @@ var SnapApp = (function () {
     }
 
     function copyOfTemplate(template) {
+        if (template instanceof BlockMorph) {trackBlockUsed(template); }
         const block = template.fullCopy();
         block.isTemplate = false;
         block.isDraggable = true;
@@ -807,6 +886,7 @@ var SnapApp = (function () {
             tab.style.setProperty('--on', textColor);
             tab.setAttribute('aria-pressed', key === category);
             tab.onclick = () => {
+                if (key !== category) {track('block_category_open', {category: safeCategory(key)}); }
                 category = key;
                 renderPanel();
                 $('blocks').scrollTop = 0;
@@ -1063,6 +1143,42 @@ var SnapApp = (function () {
         toastTimer = setTimeout(() => $('toast').classList.remove('on'), canUndo ? 6000 : 2500);
     }
 
+    // The stage column on computers ---------------------------------------
+
+    function showDeskSprites() {
+        const all = [ide.stage].concat(ide.sprites.asArray()),
+            key = all.map(each => [
+                each.name, each.costume ? each.costume.version : '', each.isVisible,
+                each === ide.currentSprite
+            ].join('|')).join('/');
+        if (key === lastDesk) {return; }
+        lastDesk = key;
+        const list = Sprites.api.sprites().sprites;
+        list.sort((a, b) => a.stage - b.stage); // the stage last, as on the Sprites screen
+        $('deskSprites').replaceChildren(...list.map(each => {
+            const button = element('button', each.current ? 'on' : '');
+            button.setAttribute('aria-label', 'Open ' + each.name);
+            const picture = document.createElement('img');
+            picture.alt = '';
+            picture.src = each.picture;
+            button.append(picture, element('span', '', each.name));
+            button.onclick = () => {
+                try {
+                    Sprites.api.openSprite({id: each.id});
+                } catch (err) {
+                    toast(err.message);
+                }
+            };
+            return button;
+        }), (() => {
+            const add = element('button', 'add');
+            add.setAttribute('aria-label', 'Add or change sprites');
+            add.append(element('b', '', '+'), element('span', '', 'Sprites'));
+            add.onclick = () => post({type: 'sprites'});
+            return add;
+        })());
+    }
+
     // Views --------------------------------------------------------------
 
     function show(next) {
@@ -1107,7 +1223,8 @@ var SnapApp = (function () {
             name = ide.getProjectName() || 'Untitled',
             state = {
                 type: 'state', view: view, panel: panelOpen, running: running,
-                saved: saved, edited: ide.hasUnsavedEdits(), name: name
+                saved: saved, edited: ide.hasUnsavedEdits(), name: name,
+                editing: view === 'work' && topWindow() instanceof BlockEditorMorph
             },
             key = JSON.stringify(state);
         if (key === lastState) {return; }
@@ -1116,6 +1233,8 @@ var SnapApp = (function () {
         $('saved').textContent = saved ? 'Saved' : 'Not saved';
         $('status').classList.toggle('on', running);
         $('status').lastElementChild.textContent = running ? 'Running' : 'Stopped';
+        $('deskStatus').classList.toggle('on', running);
+        $('deskStatus').lastElementChild.textContent = running ? 'Running' : 'Stopped';
         post(state);
     }
 
@@ -1150,6 +1269,7 @@ var SnapApp = (function () {
             each instanceof DialogBoxMorph && each.isVisible && !isWindow(each)
         ));
         showWindow();
+        if (deskOn && view === 'work') {showDeskSprites(); }
         if (panelOpen && panelDirty && view === 'work' && !world.hand.children.length) {
             renderPanel();
         }
@@ -1338,6 +1458,7 @@ var SnapApp = (function () {
     function addLibraries(libraries, isNew) {
         const failed = [];
         (libraries || []).forEach(library => {
+            if (library.builtIn) {learnBuiltIn(library.xml); }
             try {
                 if (!hasLibrary(library)) {
                     api.importLibrary(Object.assign({withCostumes: isNew}, library));
@@ -1360,6 +1481,7 @@ var SnapApp = (function () {
     }
 
     function opened(name) {
+        hadFirstBlock = false;
         ide.setProjectName(name || '');
         ide.recordSavedChanges();
         draftVersion = ide.version;
@@ -1623,6 +1745,23 @@ var SnapApp = (function () {
             LibraryCache.setKnown(pairs);
         },
 
+        // the layout for a computer's large window: the stage beside the scripts
+        desk({on}) {
+            if (on === deskOn) {return; }
+            deskOn = on;
+            lastDesk = '';
+            document.body.classList.toggle('desk', on);
+            if (on && !panelOpen && view === 'work') {setPanel(true); }
+            layoutPanel();
+            ide.fixLayout();
+        },
+
+        // the open project got a new name in My Projects
+        renameProject({name}) {
+            ide.setProjectName(name);
+            sendState();
+        },
+
         setPanelWidth({value}) {
             panelFull = value !== null && value >= 1;
             panelShare = panelFull ? null : value;
@@ -1775,6 +1914,23 @@ var SnapApp = (function () {
         $('zoomIn').onclick = () => setZoom((Math.floor(zoom * 4 + 0.01) + 1) / 4);
         $('zoomOut').onclick = () => setZoom(Math.max(0.5, (Math.ceil(zoom * 4 - 0.01) - 1) / 4));
         $('zoomFit').onclick = () => zoomToFit();
+        $('deskRun').onclick = () => {
+            track('program_run', {from: 'stage_button'});
+            ide.runScripts();
+        };
+        $('deskStop').onclick = () => {
+            track('program_stop', {from: 'stage_button'});
+            ide.stopAllScripts();
+        };
+        $('deskFull').onclick = () => show('output');
+        // a computer's keyboard: save to My Projects, not Snap's own way
+        window.addEventListener('keydown', event => {
+            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+                event.preventDefault();
+                event.stopPropagation();
+                post({type: 'save'});
+            }
+        }, true);
         ['pointerdown', 'pointermove', 'pointerup', 'touchstart', 'touchmove', 'touchend',
             'keydown', 'input',
             'wheel', 'resize', 'focus'].forEach(type =>

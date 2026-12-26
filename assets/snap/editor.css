@@ -145,3 +145,33 @@ button:active { opacity: .7; }
 #status i { width: 10px; height: 10px; border-radius: 5px; background: #938f99; }
 #status.on i { background: #69f0ae; }
 #closeOutput { position: absolute; right: calc(12px + var(--right)); top: 12px; width: 44px; height: 44px; border-radius: 22px; background: #2b2930; }
+
+/* A computer's large window: the stage and the sprites beside the scripts */
+#desk { display: none; }
+body.desk { --right: 512px; }
+body.desk #title, body.desk #actions { display: none; }
+body.desk #desk {
+  display: flex; flex-direction: column; position: absolute; right: 0; top: 0; bottom: 0; width: 512px;
+  padding: 16px; box-sizing: border-box; border-left: 1px solid #3b3840; pointer-events: none;
+}
+#deskBar { display: flex; align-items: center; gap: 10px; height: 44px; }
+#deskBar button { pointer-events: auto; height: 44px; min-width: 56px; border-radius: 22px; background: #2b2930; display: flex; align-items: center; justify-content: center; }
+#deskBar svg { width: 22px; height: 22px; }
+#deskFull { margin-left: auto; }
+#deskFull svg { fill: none; stroke: #e6e0e9; stroke-width: 2; }
+#deskStatus { display: flex; align-items: center; gap: 8px; font-size: 14px; color: #cac4d0; }
+#deskStatus i { width: 10px; height: 10px; border-radius: 5px; background: #938f99; }
+#deskStatus.on i { background: #69f0ae; }
+#deskStage { height: 360px; margin: 16px 0; flex: none; }
+#deskLabel { font-size: 13px; color: #cac4d0; margin-bottom: 8px; }
+#deskSprites { display: flex; flex-wrap: wrap; gap: 10px; overflow-y: auto; min-height: 0; padding: 2px; }
+#deskSprites button {
+  pointer-events: auto; width: 84px; display: flex; flex-direction: column; align-items: center; gap: 5px;
+  font-size: 12px; color: #cac4d0; background: none;
+}
+#deskSprites img, #deskSprites b {
+  width: 84px; height: 63px; border-radius: 12px; background: #fff; object-fit: contain; box-sizing: border-box;
+}
+#deskSprites button.on img { outline: 3px solid #d0bcff; }
+#deskSprites b { display: flex; align-items: center; justify-content: center; background: #2b2930; color: #d0bcff; font-size: 28px; font-weight: 400; }
+#deskSprites span { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -2,9 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<title>Snap App</title>
+<title>Mathegramming</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 <link rel="stylesheet" href="editor.css">
+<script>
+// In a web browser the app is the page around this frame. The phone app
+// gives the page its own "Native" channel.
+if (!window.Native && window.parent !== window) {
+    window.Native = {postMessage: text => window.parent.postMessage(text, location.origin)};
+}
+</script>
 <script src="canvas_setup.js"></script>
 <script src="src/morphic.js"></script>
 <script src="src/symbols.js"></script>
@@ -57,6 +64,17 @@
   </div>
 
   <div id="loading" role="status"><i></i><span></span></div>
+  <aside id="desk" aria-label="Stage and sprites">
+    <div id="deskBar">
+      <button id="deskRun" aria-label="Run"><svg viewBox="0 0 14 14"><path d="M1.2 0.5V13.5" stroke="#00c800" stroke-width="1.3"/><path d="M1 3.5C11 3.5 2 7 13.5 7" stroke="#00c800" stroke-width="6" fill="none"/></svg></button>
+      <button id="deskStop" aria-label="Stop"><svg viewBox="0 0 20 20"><path d="M6 1h8l5 5v8l-5 5H6l-5-5V6z" fill="#e5242b" stroke="none"/></svg></button>
+      <div id="deskStatus" role="status"><i></i><span>Stopped</span></div>
+      <button id="deskFull" aria-label="Full screen"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
+    </div>
+    <div id="deskStage"></div>
+    <div id="deskLabel">Sprites</div>
+    <div id="deskSprites"></div>
+  </aside>
 
   <section id="panel" aria-label="Block picker" hidden>
     <header id="tabs"></header>

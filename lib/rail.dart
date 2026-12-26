@@ -17,7 +17,14 @@ class Rail extends StatelessWidget {
     required this.onRun,
     required this.onStop,
     required this.onMore,
+    this.wide = false,
   });
+
+  /// A computer's large window: a little larger, and Run and Stop are beside
+  /// the stage instead.
+  final bool wide;
+
+  static double widthFor({required bool wide}) => wide ? 84 : 68;
 
   /// A picture of the sprite whose scripts are open.
   final Uint8List? sprite;
@@ -27,7 +34,7 @@ class Rail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      width: 68,
+      width: widthFor(wide: wide),
       color: const Color(0xFF141218),
       padding: const EdgeInsets.symmetric(horizontal: 6),
       child: Column(
@@ -67,8 +74,10 @@ class Rail extends StatelessWidget {
               onTap: onOutput,
             ),
           ),
-          _item(_Control(label: 'Run', painter: _FlagPainter(), onTap: onRun)),
-          _item(_Control(label: 'Stop', painter: _StopPainter(), onTap: onStop)),
+          if (!wide) ...[
+            _item(_Control(label: 'Run', painter: _FlagPainter(), onTap: onRun)),
+            _item(_Control(label: 'Stop', painter: _StopPainter(), onTap: onStop)),
+          ],
           _item(
             _Destination(
               icon: const Icon(Icons.more_vert, size: 22, color: _foreground),
@@ -84,7 +93,7 @@ class Rail extends StatelessWidget {
 
   Widget _item(Widget child) => Flexible(
     child: ConstrainedBox(
-      constraints: const BoxConstraints(maxHeight: 62, minWidth: double.infinity),
+      constraints: BoxConstraints(maxHeight: wide ? 72 : 62, minWidth: double.infinity),
       child: child,
     ),
   );

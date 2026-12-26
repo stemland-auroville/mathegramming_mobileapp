@@ -1,8 +1,7 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:path_provider/path_provider.dart';
+import 'platform/files.dart';
 
 class SavedProject {
   const SavedProject({required this.id, required this.name, required this.edited});
@@ -21,34 +20,30 @@ class Draft {
   final String xml;
 }
 
-/// Projects, libraries and unsaved work, kept as files on this device.
+/// Projects, libraries and unsaved work, kept as files on this device, or in
+/// the browser on the web.
 class Store {
-  Store(this._root);
+  Store(this._files);
 
-  final Directory _root;
+  final Files _files;
   Map<String, dynamic> _index = {};
 
-  static Future<Store> open() async {
-    final documents = await getApplicationDocumentsDirectory();
-    return openAt(Directory('${documents.path}/snap'));
-  }
+  static Future<Store> open() async => openWith(await openAppFiles());
 
-  static Future<Store> openAt(Directory root) async {
-    final store = Store(root);
-    for (final folder in const ['projects', 'libraries', 'shared']) {
-      await Directory('${root.path}/$folder').create(recursive: true);
-    }
-    final file = File('${root.path}/index.json');
-    if (await file.exists()) {
+  static Future<Store> openWith(Files files) async {
+    final store = Store(files);
+    await files.tidy();
+    final index = await store._readText('index.json');
+    if (index != null) {
       try {
-        store._index = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+        store._index = jsonDecode(index) as Map<String, dynamic>;
       } on FormatException {
         store._index = {};
       }
     }
     try {
       await store._tidy();
-    } on FileSystemException {
+    } catch (_) {
       // it only frees space, so it can wait until the next start
     }
     return store;
@@ -70,10 +65,9 @@ class Store {
 
   SavedProject? project(String? id) => projects.where((project) => project.id == id).firstOrNull;
 
-  File thumbnail(String id) => File('${_root.path}/projects/$id.png');
+  Future<Uint8List?> thumbnail(String id) => _files.read('projects/$id.png');
 
-  Future<String> readProject(String id) async =>
-      _complete(await File('${_root.path}/projects/$id.xml').readAsString());
+  Future<String> readProject(String id) async => _complete(await _mustRead('projects/$id.xml'));
 
   /// Saves over project [id], or as a new project. Returns the id.
   Future<String> saveProject({
@@ -88,6 +82,13 @@ class Store {
     _section('projects')[key] = {'name': name, 'edited': DateTime.now().toIso8601String()};
     await _writeIndex();
     return key;
+  }
+
+  Future<void> renameProject(String id, String name) async {
+    final entry = _section('projects')[id] as Map<String, dynamic>?;
+    if (entry == null) return;
+    entry['name'] = name;
+    await _writeIndex();
   }
 
   Future<void> deleteProject(String id) async {
@@ -158,7 +159,7 @@ class Store {
       ?.key;
 
   Future<String> readLibrary(String name) =>
-      File('${_root.path}/libraries/${_section('libraries')[name]['file']}').readAsString();
+      _mustRead('libraries/${_section('libraries')[name]['file']}');
 
   Future<void> saveLibrary(String name, String xml, List<String> categories) async {
     final file = _section('libraries')[name]?['file'] as String? ?? '${_newId()}.xml';
@@ -181,10 +182,10 @@ class Store {
   );
 
   Future<Draft?> readDraft() async {
-    final file = File('${_root.path}/draft.json');
-    if (!await file.exists()) return null;
+    final text = await _readText('draft.json');
+    if (text == null) return null;
     try {
-      final data = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final data = jsonDecode(text) as Map<String, dynamic>;
       return Draft(
         projectId: data['id'] as String?,
         name: data['name'] as String,
@@ -192,8 +193,8 @@ class Store {
       );
     } on FormatException {
       return null;
-    } on FileSystemException {
-      return null;
+    } on StateError {
+      return null; // its shared part is missing
     }
   }
 
@@ -204,9 +205,7 @@ class Store {
 
   static final _marker = RegExp('<!--shared:([0-9a-z-]+)-->');
 
-  File _shared(String hash) => File('${_root.path}/shared/$hash.xml');
-
-  Future<bool> hasShared(String hash) => _shared(hash).exists();
+  Future<bool> hasShared(String hash) async => await _files.read('shared/$hash.xml') != null;
 
   Future<void> saveShared(String hash, String text) =>
       _write('shared/$hash.xml', utf8.encode(text));
@@ -215,35 +214,27 @@ class Store {
   Future<String> _complete(String xml) async {
     final marker = _marker.firstMatch(xml);
     if (marker == null) return xml;
-    final text = await _shared(marker[1]!).readAsString();
+    final text = await _mustRead('shared/${marker[1]}.xml');
     return xml.replaceRange(marker.start, marker.end, text);
   }
 
   /// Deletes shared parts that no project or draft uses any more.
   Future<void> _tidy() async {
-    // and half-written files, from when the phone closed the app while saving
-    await for (final file in _root.list(recursive: true)) {
-      if (file is File && file.path.endsWith('.tmp')) await file.delete();
-    }
-    final unused = {
-      await for (final file in Directory('${_root.path}/shared').list())
-        if (file is File) file.path.split('/').last: file,
-    };
+    final unused = {for (final path in await _files.list('shared')) path.split('/').last: path};
     if (unused.length < 2) return; // the one in use, most likely
     // looks in all files, also those the index does not know
-    await for (final file in Directory('${_root.path}/projects').list()) {
-      if (file is File && file.path.endsWith('.xml')) {
-        final hash = _marker.firstMatch(await file.readAsString())?[1];
-        unused.remove('$hash.xml');
-      }
-    }
-    final draft = File('${_root.path}/draft.json');
-    if (await draft.exists()) {
-      final hash = _marker.firstMatch(await draft.readAsString())?[1];
+    final users = [
+      for (final path in await _files.list('projects'))
+        if (path.endsWith('.xml')) path,
+      'draft.json',
+    ];
+    for (final path in users) {
+      final text = await _readText(path);
+      final hash = text == null ? null : _marker.firstMatch(text)?[1];
       unused.remove('$hash.xml');
     }
-    for (final file in unused.values) {
-      await file.delete();
+    for (final path in unused.values) {
+      await _files.delete(path);
     }
   }
 
@@ -256,17 +247,15 @@ class Store {
 
   Future<void> _writeIndex() => _write('index.json', utf8.encode(jsonEncode(_index)));
 
-  int _writes = 0;
+  Future<void> _write(String path, List<int> bytes) => _files.write(path, bytes);
 
-  /// Writes beside the old file first, so a crash never leaves half a project.
-  Future<void> _write(String path, List<int> bytes) async {
-    final temporary = File('${_root.path}/$path.${_writes++}.tmp');
-    await temporary.writeAsBytes(bytes, flush: true);
-    await temporary.rename('${_root.path}/$path');
+  Future<void> _delete(String path) => _files.delete(path);
+
+  Future<String?> _readText(String path) async {
+    final bytes = await _files.read(path);
+    return bytes == null ? null : utf8.decode(bytes);
   }
 
-  Future<void> _delete(String path) async {
-    final file = File('${_root.path}/$path');
-    if (await file.exists()) await file.delete();
-  }
+  Future<String> _mustRead(String path) async =>
+      await _readText(path) ?? (throw StateError('$path is missing'));
 }

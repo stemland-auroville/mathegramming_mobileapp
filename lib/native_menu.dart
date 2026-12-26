@@ -444,3 +444,60 @@ class _DirectionDialState extends State<DirectionDial> {
     );
   }
 }
+
+/// A short menu beside the point [at], such as the menu of a card.
+Future<String?> showItemMenu(
+  BuildContext context,
+  Offset at,
+  String title,
+  List<(String, String, IconData)> items,
+) => showBeside<String>(
+  context,
+  ask: {
+    'at': {'x': at.dx, 'y': at.dy},
+  },
+  offset: Offset.zero,
+  width: 224,
+  child: Builder(
+    builder: (context) => SingleChildScrollView(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: menuFaint),
+            ),
+          ),
+          for (final (key, label, icon) in items) ...[
+            if (key == 'delete') const Divider(height: 9, color: menuLine),
+            InkWell(
+              onTap: () => Navigator.pop(context, key),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                child: Row(
+                  spacing: 14,
+                  children: [
+                    Icon(icon, size: 22, color: key == 'delete' ? menuDanger : menuText),
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: key == 'delete' ? menuDanger : menuText,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    ),
+  ),
+);

@@ -2,6 +2,10 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
+    // START: FlutterFire Configuration
+    id("com.google.gms.google-services")
+    id("com.google.firebase.crashlytics")
+    // END: FlutterFire Configuration
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
@@ -13,7 +17,7 @@ val key = Properties().apply {
 }
 
 android {
-    namespace = "org.stemland.snapapp"
+    namespace = "org.stemland.mathegramming"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -23,7 +27,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.stemland.snapapp"
+        applicationId = "org.stemland.mathegramming"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

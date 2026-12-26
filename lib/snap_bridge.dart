@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:webview_flutter/webview_flutter.dart';
+/// A message from the editor page.
+typedef SnapMessage = Map<String, dynamic>;
 
 /// What the editor page last told us about itself.
 class EditorState {
@@ -9,6 +10,8 @@ class EditorState {
     this.output = false,
     this.panel = false,
     this.edited = false,
+    this.saved = false,
+    this.editing = false,
     this.name = 'Untitled',
   });
 
@@ -16,10 +19,15 @@ class EditorState {
     output: message['view'] == 'output',
     panel: message['panel'] as bool,
     edited: message['edited'] as bool,
+    saved: message['saved'] as bool? ?? false,
+    editing: message['editing'] as bool? ?? false,
     name: message['name'] as String,
   );
 
-  final bool output, panel, edited;
+  final bool output, panel, edited, saved;
+
+  /// A block editor window is open.
+  final bool editing;
   final String name;
 }
 
@@ -35,9 +43,10 @@ class SnapException implements Exception {
 
 /// Calls functions of assets/snap/editor.js and receives its messages.
 class SnapBridge {
-  SnapBridge(this._controller, this._onMessage);
+  SnapBridge(this._run, this._onMessage);
 
-  final WebViewController _controller;
+  /// Runs JavaScript in the page.
+  final Future<void> Function(String script) _run;
   final void Function(Map<String, dynamic> message) _onMessage;
   final _waiting = <int, Completer<Map<String, dynamic>?>>{};
   int _nextId = 0;
@@ -59,11 +68,11 @@ class SnapBridge {
   Future<Map<String, dynamic>?> call(String method, [Map<String, Object?> args = const {}]) {
     final id = _nextId++;
     final reply = _waiting[id] = Completer();
-    _controller
-        .runJavaScript('SnapApp.call($id, ${jsonEncode(method)}, ${jsonEncode(args)})')
-        .catchError((Object error) {
-          _waiting.remove(id)?.completeError(error);
-        });
+    _run('SnapApp.call($id, ${jsonEncode(method)}, ${jsonEncode(args)})').catchError((
+      Object error,
+    ) {
+      _waiting.remove(id)?.completeError(error);
+    });
     return reply.future;
   }
 

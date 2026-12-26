@@ -1,4 +1,4 @@
-package org.stemland.snapapp
+package org.stemland.mathegramming
 
 import android.content.res.AssetManager
 import android.graphics.Bitmap
@@ -28,6 +28,7 @@ import java.io.IOException
 class AssetWebViewClient(
     private val inner: WebViewClient,
     private val assets: AssetManager,
+    private val onGone: () -> Unit,
 ) : WebViewClient() {
 
     override fun shouldInterceptRequest(
@@ -92,8 +93,15 @@ class AssetWebViewClient(
     override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) =
         inner.doUpdateVisitedHistory(view, url, isReload)
 
-    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail) =
-        inner.onRenderProcessGone(view, detail)
+    /**
+     * The page's process crashed or the system ended it to free memory. Saying
+     * that we handle it keeps the app running: Flutter then puts a new web
+     * view in place of this one, which cannot be used again.
+     */
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        if (!inner.onRenderProcessGone(view, detail)) onGone()
+        return true
+    }
 
     companion object {
         private const val HOST = "appassets.androidplatform.net"

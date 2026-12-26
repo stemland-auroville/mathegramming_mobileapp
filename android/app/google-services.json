@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "522083355688",
+    "project_id": "mathegramming",
+    "storage_bucket": "mathegramming.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:522083355688:android:d40ace721963fc01b3f91d",
+        "android_client_info": {
+          "package_name": "org.stemland.mathegramming"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBnYOBlqTgoAiZYYp5qhCNoOxXhPtd2geM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

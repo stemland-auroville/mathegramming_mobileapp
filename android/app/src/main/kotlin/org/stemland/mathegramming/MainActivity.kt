@@ -1,4 +1,4 @@
-package org.stemland.snapapp
+package org.stemland.mathegramming
 
 import android.os.Build
 import android.webkit.WebView
@@ -8,10 +8,14 @@ import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugins.webviewflutter.WebViewFlutterAndroidExternalApi
 
 class MainActivity : FlutterActivity() {
+    private var channel: MethodChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "org.stemland.snapapp/web_view")
-            .setMethodCallHandler { call, result ->
+        channel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "org.stemland.mathegramming/web_view"
+        )
+        channel?.setMethodCallHandler { call, result ->
                 val webView = (call.arguments as? Number)
                     ?.let { findWebView(flutterEngine, it.toLong()) }
                 when (call.method) {
@@ -28,7 +32,9 @@ class MainActivity : FlutterActivity() {
     /** Returns the address of the editor, or null if this Android is too old. */
     private fun serveAssets(webView: WebView): String? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return null
-        webView.webViewClient = AssetWebViewClient(webView.webViewClient, assets)
+        webView.webViewClient = AssetWebViewClient(webView.webViewClient, assets) {
+            channel?.invokeMethod("renderGone", null)
+        }
         return AssetWebViewClient.EDITOR_URL
     }
 

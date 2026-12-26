@@ -1,3 +1,4 @@
+import 'monitoring/analytics_manager.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
@@ -227,6 +228,17 @@ class SpritesViewState extends State<SpritesView> {
         arrow: _open == null,
       ),
     );
+    if (source != null) {
+      final name = switch (source) {
+        _Source.arrow => AnalyticsManager.sourceArrow,
+        _Source.draw => AnalyticsManager.sourceDraw,
+        _Source.photos => AnalyticsManager.sourcePhotos,
+        _Source.camera => AnalyticsManager.sourceCamera,
+      };
+      _open == null
+          ? AnalyticsManager.instance.spriteAdd(name)
+          : AnalyticsManager.instance.costumeAdd(name);
+    }
     switch (source) {
       case null:
         return;
@@ -269,64 +281,18 @@ class SpritesViewState extends State<SpritesView> {
   // Layout
 
   Future<String?> _menu(Offset at, String title, List<(String, String, IconData)> items) =>
-      showBeside<String>(
-        context,
-        ask: {
-          'at': {'x': at.dx, 'y': at.dy},
-        },
-        offset: Offset.zero,
-        width: 224,
-        child: Builder(
-          builder: (context) => SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 4),
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: menuFaint,
-                    ),
-                  ),
-                ),
-                for (final (key, label, icon) in items) ...[
-                  if (key == 'delete') const Divider(height: 9, color: menuLine),
-                  InkWell(
-                    onTap: () => Navigator.pop(context, key),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                      child: Row(
-                        spacing: 14,
-                        children: [
-                          Icon(icon, size: 22, color: key == 'delete' ? menuDanger : menuText),
-                          Text(
-                            label,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: key == 'delete' ? menuDanger : menuText,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
-      );
+      showItemMenu(context, at, title, items);
 
   @override
   Widget build(BuildContext context) {
     final open = _open, drawing = _drawing, sprites = _sprites;
+    AnalyticsManager.instance.screen(
+      drawing != null
+          ? AnalyticsManager.screenDrawing
+          : open != null
+          ? AnalyticsManager.screenCostumes
+          : AnalyticsManager.screenSprites,
+    );
     if (drawing != null) {
       return DrawView(
         start: drawing.start,

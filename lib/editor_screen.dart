@@ -3,20 +3,24 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:webview_flutter/webview_flutter.dart';
 
 import 'built_in_libraries.dart';
+import 'about_view.dart';
+import 'covering_routes.dart';
 import 'dialogs.dart';
+import 'monitoring/analytics_manager.dart';
+import 'monitoring/crashlytics_manager.dart';
 import 'more_menu.dart';
 import 'native_dialogs.dart';
 import 'projects_view.dart';
 import 'rail.dart';
 import 'snap_bridge.dart';
 import 'snap_page.dart';
+import 'startup_picture.dart';
 import 'sprites_view.dart';
+import 'web_bar.dart';
 import 'startup.dart';
 import 'store.dart';
 
@@ -37,7 +41,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   EditorState _editor = const EditorState();
   String? _projectId;
-  bool _ready = false, _moreOpen = false, _projectsOpen = false, _busy = false;
+
+  /// The start-up picture shows only once, not when the editor reloads.
+  bool _startedOnce = false;
+  bool _ready = false, _moreOpen = false, _projectsOpen = false, _aboutOpen = false, _busy = false;
+  final _about = GlobalKey<AboutViewState>();
   bool _spritesOpen = false;
   Uint8List? _sprite;
   final _sprites = GlobalKey<SpritesViewState>();
@@ -48,15 +56,19 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    coveringRoutes.open.addListener(_coveringChanged);
     _start();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    coveringRoutes.open.removeListener(_coveringChanged);
     _page.close();
     super.dispose();
   }
+
+  void _coveringChanged() => setState(() {});
 
   Future<void> _start() async {
     try {
@@ -65,7 +77,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       _builtIn = builtIn;
       _page.listen(_onMessage);
       await _page.loading;
-    } catch (error) {
+    } catch (error, stack) {
+      CrashlyticsManager.instance.recordError(error, stack, reason: CrashlyticsManager.reasonStart);
       setState(() => _startError = '$error');
     }
   }
@@ -75,6 +88,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   Future<void> _reload() async {
     setState(() => _ready = false);
     await _page.reload();
+    if (mounted) setState(() {}); // a new web view, if the old one was ended
   }
 
   @override
@@ -107,12 +121,17 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     switch (message['type']) {
       case 'ready':
         _keyboard = _right = 0; // a new page knows nothing yet
+        _deskSent = false;
         _sendMetrics();
         _run(_restore);
       case 'gone':
         _reload();
       case 'state':
         setState(() => _editor = EditorState.from(message));
+        CrashlyticsManager.instance.setKey(
+          CrashlyticsManager.keyView,
+          _editor.output ? 'output' : 'work',
+        );
       case 'sprite':
         final picture = (message['picture'] as String).split(',').last;
         setState(() => _sprite = base64Decode(picture));
@@ -126,6 +145,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         unawaited(_store.setPanelWidth((message['value'] as num?)?.toDouble()));
       case 'libraryKnown':
         unawaited(_store.addKnownLibraries(message['pairs'] as Map<String, dynamic>));
+      case 'analytics':
+        AnalyticsManager.instance.fromEditor(message);
       case 'haptic':
         HapticFeedback.mediumImpact();
       case 'draft':
@@ -150,8 +171,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     _busy = true;
     try {
       await action();
-    } catch (error) {
+    } catch (error, stack) {
       debugPrint('$error');
+      CrashlyticsManager.instance.recordError(
+        error,
+        stack,
+        reason: CrashlyticsManager.reasonAction,
+      );
       if (mounted) await showMessage(context, 'That did not work', '$error');
     } finally {
       _busy = false;
@@ -250,9 +276,11 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           'saved': _projectId != null,
           'edited': true,
         });
+        AnalyticsManager.instance.projectOpen(AnalyticsManager.fromReopen);
       } else if (last != null) {
         _projectId = last.id;
         await _open({'xml': await _store.readProject(last.id), 'name': last.name, 'saved': true});
+        AnalyticsManager.instance.projectOpen(AnalyticsManager.fromReopen);
       } else {
         await _newProject();
       }
@@ -261,13 +289,15 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       debugPrint('restore failed: $error');
       await _newProject();
     } finally {
-      setState(() => _ready = true);
+      setState(() => _ready = _startedOnce = true);
     }
   }
 
+  static const _exampleName = 'Frog on the number line';
+
   Future<void> _addExample() async {
     if (_store.hasExample) return;
-    const name = 'Frog on the number line';
+    const name = _exampleName;
     try {
       final picture = await rootBundle.load('assets/examples/$name.png');
       await _store.addExample(
@@ -320,6 +350,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       name = _store.freeName(chosen);
     }
     final project = (await _snap.call('getProject', {'name': name}))!;
+    AnalyticsManager.instance.projectSave(firstSave: _projectId == null);
     _projectId = await _store.saveProject(
       id: _projectId,
       name: project['name'] as String,
@@ -341,7 +372,10 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       bytes: utf8.encode(project['xml'] as String),
       mimeType: 'text/xml',
     );
-    if (saved != null) _toast('Exported');
+    if (saved != null) {
+      AnalyticsManager.instance.projectExport();
+      _toast('Exported');
+    }
   }
 
   /// Offers to save unsaved work. False if the user wants to stay here.
@@ -361,12 +395,17 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }
     if (!await _mayLeaveProject()) return;
     await _open({'xml': await _store.readProject(project.id), 'name': project.name, 'saved': true});
+    AnalyticsManager.instance.projectOpen(
+      project.name == _exampleName ? AnalyticsManager.fromExample : AnalyticsManager.fromMyProjects,
+    );
     await _switchedTo(project.id);
   }
 
-  Future<void> _startNewProject() async {
+  Future<void> _startNewProject(String from) async {
     setState(() => _moreOpen = false);
-    if (await _mayLeaveProject()) await _newProject();
+    if (!await _mayLeaveProject()) return;
+    await _newProject();
+    AnalyticsManager.instance.projectNew(from);
   }
 
   Future<void> _deleteProject(SavedProject project) async {
@@ -378,6 +417,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     );
     if (!sure) return;
     await _store.deleteProject(project.id);
+    AnalyticsManager.instance.projectDelete();
     if (project.id == _projectId) {
       _projectId = null;
       await _store.setLastProject(null);
@@ -400,6 +440,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     final file = await _pickXml();
     if (file == null || !await _mayLeaveProject()) return;
     await _open({'name': file.$1, 'xml': file.$2, 'edited': true});
+    AnalyticsManager.instance.projectImport();
     await _switchedTo(null);
   }
 
@@ -415,6 +456,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     await _store.saveLibrary(name, file.$2, (result['categories'] as List).cast<String>());
     setState(() => _projectsOpen = _spritesOpen = false);
     await _snap.call('showBlocks');
+    AnalyticsManager.instance.libraryImport();
     _toast('$name added, ${result['count']} blocks');
   }
 
@@ -452,6 +494,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(() {
       _moreOpen = false;
       _projectsOpen = false;
+      _aboutOpen = false;
       _spritesOpen = false;
     });
     _snap.call(method);
@@ -464,6 +507,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     setState(() {
       _moreOpen = false;
       _projectsOpen = false;
+      _aboutOpen = false;
       _spritesOpen = true;
     });
   }
@@ -471,6 +515,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   void _back() {
     if (_spritesOpen && !_moreOpen) {
       if (!(_sprites.currentState?.back() ?? false)) setState(() => _spritesOpen = false);
+    } else if (_aboutOpen && !_moreOpen) {
+      if (!(_about.currentState?.back() ?? false)) setState(() => _aboutOpen = false);
     } else if (_moreOpen || _projectsOpen) {
       setState(() => _moreOpen ? _moreOpen = false : _projectsOpen = false);
     } else if (_editor.output) {
@@ -506,8 +552,70 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     await SystemNavigator.pop();
   }
 
+  /// The web version in a large window shows the stage beside the scripts.
+  bool _wide = false, _deskSent = false;
+
+  void _syncDesk() {
+    if (!_ready || _deskSent == _wide) return;
+    _deskSent = _wide;
+    _snap.call('desk', {'on': _wide});
+  }
+
+  Future<void> _renameProject(SavedProject project) async {
+    final wanted = await askForText(
+      context,
+      title: 'Rename project',
+      label: 'Project name',
+      action: 'Rename',
+      initial: project.name,
+    );
+    if (wanted == null || wanted.trim().isEmpty || wanted == project.name) return;
+    final name = _store.freeName(wanted.trim());
+    await _store.renameProject(project.id, name);
+    if (project.id == _projectId) await _snap.call('renameProject', {'name': name});
+    setState(() {});
+  }
+
+  /// Saves a copy where the user picks it: Google Drive, Downloads, files...
+  Future<void> _saveCopy(SavedProject project) async {
+    final xml = await _store.readProject(project.id);
+    final saved = await FilePicker.saveFile(
+      fileName: '${project.name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_')}.xml',
+      bytes: utf8.encode(xml),
+      mimeType: 'text/xml',
+    );
+    if (saved != null) {
+      AnalyticsManager.instance.projectExport();
+      _toast('Copy saved');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    _wide = kIsWeb && MediaQuery.sizeOf(context).width >= 1000;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncDesk());
+    final railWidth = Rail.widthFor(wide: _wide);
+    if (_ready && !_spritesOpen) {
+      // the Sprites screen reports its own screens
+      AnalyticsManager.instance.screen(
+        _aboutOpen
+            ? AnalyticsManager.screenAbout
+            : _projectsOpen
+            ? AnalyticsManager.screenMyProjects
+            : _editor.output
+            ? AnalyticsManager.screenOutput
+            : _editor.editing
+            ? AnalyticsManager.screenBlockEditor
+            : AnalyticsManager.screenWork,
+      );
+    }
+    _page.setInteractive(
+      !_moreOpen &&
+          !_projectsOpen &&
+          !_aboutOpen &&
+          !_spritesOpen &&
+          coveringRoutes.open.value == 0,
+    );
     return PopScope(
       canPop: !_ready, // while it starts, or if it could not
       onPopInvokedWithResult: (didPop, _) {
@@ -515,65 +623,101 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       },
       child: Scaffold(
         resizeToAvoidBottomInset: false,
-        body: SafeArea(
-          top: false,
-          right: false,
-          bottom: false,
-          child: Stack(
-            children: [
-              Row(
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            SafeArea(
+              top: false,
+              right: false,
+              bottom: false,
+              child: Column(
                 children: [
-                  Rail(
-                    sprite: _sprite,
-                    blocksOn: _editor.panel && !_editor.output && !_projectsOpen && !_spritesOpen,
-                    spritesOn: _spritesOpen,
-                    outputOn: _editor.output && !_projectsOpen && !_spritesOpen,
-                    moreOn: _moreOpen || _projectsOpen,
-                    // from other screens, Blocks and Output always show theirs
-                    onBlocks: () =>
-                        _editorAction(_projectsOpen || _spritesOpen ? 'showBlocks' : 'blocks'),
-                    onSprites: () =>
-                        _spritesOpen ? setState(() => _spritesOpen = false) : _openSprites(),
-                    onOutput: () =>
-                        _editorAction(_projectsOpen || _spritesOpen ? 'showOutput' : 'output'),
-                    onRun: () => _editorAction('run'),
-                    onStop: () {
-                      if (_ready) _snap.call('stop');
-                    },
-                    onMore: () {
-                      if (_ready) setState(() => _moreOpen = !_moreOpen);
-                    },
-                  ),
-                  Expanded(child: _content()),
+                  if (_wide)
+                    WebBar(
+                      name: _editor.name,
+                      saved: _editor.saved,
+                      onNew: () => _run(() => _startNewProject(AnalyticsManager.fromWebBar)),
+                      onOpen: () => _run(_importProject),
+                      onDownload: () => _run(_export),
+                      onSave: () => _run(_save),
+                    ),
+                  Expanded(child: _main(railWidth)),
                 ],
               ),
-              if (_moreOpen) ...[
-                Positioned.fill(
-                  left: 68,
-                  child: GestureDetector(
-                    onTap: () => setState(() => _moreOpen = false),
-                    child: const ColoredBox(color: Color(0x59000000)),
-                  ),
-                ),
-                Positioned(
-                  left: 76,
-                  bottom: 24,
-                  child: MoreMenu(
-                    onNewProject: () => _run(_startNewProject),
-                    onImportLibrary: () => _run(_importLibrary),
-                    onImportProject: () => _run(_importProject),
-                    onProjects: () => setState(() {
-                      _moreOpen = false;
-                      _spritesOpen = false;
-                      _projectsOpen = true;
-                    }),
-                  ),
-                ),
-              ],
-            ],
-          ),
+            ),
+            // the start-up picture on phones and tablets, until the editor is ready
+            if (!kIsWeb && !_startedOnce && _startError == null) const StartupPicture(),
+          ],
         ),
       ),
+    );
+  }
+
+  Widget _main(double railWidth) {
+    return Stack(
+      children: [
+        Row(
+          children: [
+            Rail(
+              wide: _wide,
+              sprite: _sprite,
+              blocksOn: _editor.panel && !_editor.output && !_projectsOpen && !_spritesOpen,
+              spritesOn: _spritesOpen,
+              outputOn: _editor.output && !_projectsOpen && !_spritesOpen,
+              moreOn: _moreOpen || _projectsOpen || _aboutOpen,
+              // from other screens, Blocks and Output always show theirs
+              onBlocks: () => _editorAction(
+                _projectsOpen || _aboutOpen || _spritesOpen ? 'showBlocks' : 'blocks',
+              ),
+              onSprites: () => _spritesOpen ? setState(() => _spritesOpen = false) : _openSprites(),
+              onOutput: () => _editorAction(
+                _projectsOpen || _aboutOpen || _spritesOpen ? 'showOutput' : 'output',
+              ),
+              onRun: () {
+                AnalyticsManager.instance.programRun(AnalyticsManager.fromRail);
+                _editorAction('run');
+              },
+              onStop: () {
+                AnalyticsManager.instance.programStop(AnalyticsManager.fromRail);
+                if (_ready) _snap.call('stop');
+              },
+              onMore: () {
+                if (_ready) setState(() => _moreOpen = !_moreOpen);
+              },
+            ),
+            Expanded(child: _content()),
+          ],
+        ),
+        if (_moreOpen) ...[
+          Positioned.fill(
+            left: railWidth,
+            child: GestureDetector(
+              onTap: () => setState(() => _moreOpen = false),
+              child: const ColoredBox(color: Color(0x59000000)),
+            ),
+          ),
+          Positioned(
+            left: railWidth + 8,
+            bottom: 24,
+            child: MoreMenu(
+              onNewProject: () => _run(() => _startNewProject(AnalyticsManager.fromMenu)),
+              onImportLibrary: () => _run(_importLibrary),
+              onImportProject: () => _run(_importProject),
+              onProjects: () => setState(() {
+                _moreOpen = false;
+                _spritesOpen = false;
+                _projectsOpen = true;
+              }),
+              onAbout: () => setState(() {
+                _moreOpen = false;
+                _spritesOpen = false;
+                _projectsOpen = false;
+                _aboutOpen = true;
+              }),
+            ),
+          ),
+        ],
+      ],
     );
   }
 
@@ -581,14 +725,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     return Stack(
       fit: StackFit.expand,
       children: [
-        Listener(
-          onPointerDown: (_) => _page.focus(),
-          child: WebViewWidget(
-            key: _webView,
-            controller: _page.web,
-            gestureRecognizers: {Factory(EagerGestureRecognizer.new)},
-          ),
-        ),
+        _page.view(_webView),
         // Hides the web view until it has something to show: Android draws an
         // empty one in white. No animation here, as one above a web view can
         // hold the page back for seconds.
@@ -597,7 +734,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
             color: const Color(0xFF2F2F33),
             child: Center(
               child: Text(
-                _startError == null ? 'Opening…' : 'Snap App could not start.\n$_startError',
+                _startError == null ? 'Opening…' : 'Mathegramming could not start.\n$_startError',
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 13, color: Color(0xFFCAC4D0)),
               ),
@@ -609,6 +746,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
             snap: _snap,
             onClose: () => setState(() => _spritesOpen = false),
           ),
+        if (_aboutOpen) AboutView(key: _about, onClose: () => setState(() => _aboutOpen = false)),
         if (_projectsOpen)
           ProjectsView(
             store: _store,
@@ -617,6 +755,12 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
             onDelete: (project) => _run(() => _deleteProject(project)),
             onImport: () => _run(_importProject),
             onClose: () => setState(() => _projectsOpen = false),
+            inBrowser: kIsWeb,
+            onNew: kIsWeb
+                ? () => _run(() => _startNewProject(AnalyticsManager.fromMyProjects))
+                : null,
+            onSaveCopy: (project) => _run(() => _saveCopy(project)),
+            onRename: (project) => _run(() => _renameProject(project)),
           ),
       ],
     );

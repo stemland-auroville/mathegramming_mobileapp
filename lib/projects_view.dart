@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import 'native_menu.dart';
 import 'store.dart';
 
 class ProjectsView extends StatelessWidget {
@@ -13,12 +14,20 @@ class ProjectsView extends StatelessWidget {
     required this.onDelete,
     required this.onImport,
     required this.onClose,
+    required this.onSaveCopy,
+    required this.onRename,
+    this.onNew,
+    this.inBrowser = false,
   });
 
   final Store store;
   final String? openId;
-  final void Function(SavedProject) onOpen, onDelete;
+  final void Function(SavedProject) onOpen, onDelete, onSaveCopy, onRename;
   final VoidCallback onImport, onClose;
+  final VoidCallback? onNew;
+
+  /// Projects are in this browser only, so say so.
+  final bool inBrowser;
 
   @override
   Widget build(BuildContext context) {
@@ -41,8 +50,10 @@ class ProjectsView extends StatelessWidget {
                 OutlinedButton(
                   onPressed: onImport,
                   style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFFE6E0E9)),
-                  child: const Text('Import project'),
+                  child: Text(inBrowser ? 'Open from computer' : 'Import project'),
                 ),
+                if (onNew case final onNew?)
+                  FilledButton(onPressed: onNew, child: const Text('New project')),
                 IconButton.filled(
                   onPressed: onClose,
                   tooltip: 'Back to working screen',
@@ -54,6 +65,29 @@ class ProjectsView extends StatelessWidget {
                 ),
               ],
             ),
+            if (inBrowser) ...[
+              const SizedBox(height: 14),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                decoration: BoxDecoration(
+                  color: const Color(0xFF2B2930),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: const Row(
+                  spacing: 12,
+                  children: [
+                    Icon(Icons.info_outline, size: 20, color: Color(0xFFD0BCFF)),
+                    Expanded(
+                      child: Text(
+                        'Projects are saved in this browser only. Use Save a copy in a '
+                        'project\'s menu to keep a copy, or to open it on another computer or in the app.',
+                        style: TextStyle(fontSize: 14, color: Color(0xFFCAC4D0), height: 1.4),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 14),
             Expanded(
               child: projects.isEmpty
@@ -79,6 +113,27 @@ class ProjectsView extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _menu(BuildContext button, SavedProject project) async {
+    final box = button.findRenderObject() as RenderBox;
+    final choice =
+        await showItemMenu(button, box.localToGlobal(box.size.center(Offset.zero)), project.name, [
+          ('open', 'Open', Icons.open_in_new),
+          ('copy', 'Save a copy…', Icons.save_alt),
+          ('rename', 'Rename', Icons.edit_outlined),
+          ('delete', 'Delete', Icons.delete_outline),
+        ]);
+    switch (choice) {
+      case 'open':
+        onOpen(project);
+      case 'copy':
+        onSaveCopy(project);
+      case 'rename':
+        onRename(project);
+      case 'delete':
+        onDelete(project);
+    }
   }
 
   Widget _card(SavedProject project) {
@@ -124,10 +179,12 @@ class ProjectsView extends StatelessWidget {
                       ],
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => onDelete(project),
-                    tooltip: 'Delete ${project.name}',
-                    icon: const Icon(Icons.delete_outline, size: 20, color: Color(0xFFCAC4D0)),
+                  Builder(
+                    builder: (button) => IconButton(
+                      onPressed: () => _menu(button, project),
+                      tooltip: 'More for ${project.name}',
+                      icon: const Icon(Icons.more_vert, size: 20, color: Color(0xFFCAC4D0)),
+                    ),
                   ),
                 ],
               ),
@@ -151,8 +208,7 @@ class _Thumbnail extends StatefulWidget {
 }
 
 class _ThumbnailState extends State<_Thumbnail> {
-  // read as bytes: Image.file would keep showing the picture of an older save
-  late final Future<Uint8List> _bytes = widget.store.thumbnail(widget.project.id).readAsBytes();
+  late final Future<Uint8List?> _bytes = widget.store.thumbnail(widget.project.id);
 
   @override
   Widget build(BuildContext context) {

@@ -1,1 +1,6 @@
 include: package:flutter_lints/flutter.yaml
+
+analyzer:
+  # copies of packages that Xcode downloads during iOS builds
+  exclude:
+    - build/**

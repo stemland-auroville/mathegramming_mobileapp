@@ -39,7 +39,7 @@ done
 
 # through the environment, so the password never shows in the list of programs
 SNAP_KEY_PASSWORD=$password "$keytool" -genkeypair -keystore "$keystore" -storetype PKCS12 \
-  -alias upload -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Snap App" \
+  -alias upload -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Mathegramming" \
   -storepass:env SNAP_KEY_PASSWORD -keypass:env SNAP_KEY_PASSWORD
 
 escaped=${password//\\/\\\\} # a backslash is special in this file

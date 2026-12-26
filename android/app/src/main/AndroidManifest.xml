@@ -3,10 +3,17 @@
     <uses-permission android:name="android.permission.INTERNET"/>
 
     <application
-        android:label="Snap App"
+        android:label="Mathegramming"
         android:networkSecurityConfig="@xml/network_security_config"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <!-- Crash reports: off until the app turns them on, in release builds only -->
+        <meta-data android:name="firebase_crashlytics_collection_enabled" android:value="false" />
+        <!-- Analytics: off until AnalyticsManager turns it on; no advertising ID, no ads -->
+        <meta-data android:name="firebase_analytics_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_adid_collection_enabled" android:value="false" />
+        <meta-data android:name="google_analytics_default_allow_ad_personalization_signals" android:value="false" />
+        <meta-data android:name="google_analytics_automatic_screen_reporting_enabled" android:value="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -42,6 +49,11 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- links in About open in the browser -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
+        </intent>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
