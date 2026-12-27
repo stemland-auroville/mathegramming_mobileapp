@@ -28,19 +28,16 @@ class Store {
   final Files _files;
   Map<String, dynamic> _index = {};
 
+  /// Where this window keeps unsaved work.
+  late final String _draft;
+
   static Future<Store> open() async => openWith(await openAppFiles());
 
   static Future<Store> openWith(Files files) async {
     final store = Store(files);
     await files.tidy();
-    final index = await store._readText('index.json');
-    if (index != null) {
-      try {
-        store._index = jsonDecode(index) as Map<String, dynamic>;
-      } on FormatException {
-        store._index = {};
-      }
-    }
+    store._draft = await files.draftPath();
+    await store._readIndex();
     try {
       await store._tidy();
     } catch (_) {
@@ -79,21 +76,18 @@ class Store {
     final key = id ?? _newId();
     await _write('projects/$key.xml', utf8.encode(xml));
     if (thumbnail != null) await _write('projects/$key.png', thumbnail);
-    _section('projects')[key] = {'name': name, 'edited': DateTime.now().toIso8601String()};
-    await _writeIndex();
+    final edited = DateTime.now().toIso8601String();
+    await _change(() => _section('projects')[key] = {'name': name, 'edited': edited});
     return key;
   }
 
-  Future<void> renameProject(String id, String name) async {
+  Future<void> renameProject(String id, String name) => _change(() {
     final entry = _section('projects')[id] as Map<String, dynamic>?;
-    if (entry == null) return;
-    entry['name'] = name;
-    await _writeIndex();
-  }
+    entry?['name'] = name;
+  });
 
   Future<void> deleteProject(String id) async {
-    _section('projects').remove(id);
-    await _writeIndex();
+    await _change(() => _section('projects').remove(id));
     await _delete('projects/$id.xml');
     await _delete('projects/$id.png');
   }
@@ -110,32 +104,25 @@ class Store {
 
   String? get lastProjectId => _index['last'] as String?;
 
-  Future<void> setLastProject(String? id) async {
-    _index['last'] = id;
-    await _writeIndex();
-  }
+  Future<void> setLastProject(String? id) => _change(() => _index['last'] = id);
 
   /// The block panel's share of the width, or null until the user picks one.
   double? get panelWidth => (_index['panelWidth'] as num?)?.toDouble();
 
-  Future<void> setPanelWidth(double? value) async {
-    _index['panelWidth'] = value;
-    await _writeIndex();
-  }
+  Future<void> setPanelWidth(double? value) => _change(() => _index['panelWidth'] = value);
 
   /// Tells the editor that a library file and a saved project have the same
   /// blocks, see assets/snap/library_cache.js. Only the latest few are kept.
   Map<String, dynamic> get knownLibraries => _section('knownLibraries');
 
-  Future<void> addKnownLibraries(Map<String, dynamic> pairs) async {
+  Future<void> addKnownLibraries(Map<String, dynamic> pairs) => _change(() {
     final known = _section('knownLibraries')
       ..removeWhere((file, _) => pairs.containsKey(file))
       ..addAll(pairs);
     while (known.length > 8) {
       known.remove(known.keys.first);
     }
-    await _writeIndex();
-  }
+  });
 
   // The example project that comes with the app
 
@@ -144,7 +131,7 @@ class Store {
   /// Adds the example to My Projects, once: it stays away when it is deleted.
   Future<void> addExample(String name, String xml, Uint8List thumbnail) async {
     if (hasExample) return;
-    _index['example'] = true;
+    await _change(() => _index['example'] = true);
     await saveProject(name: freeName(name), xml: xml, thumbnail: thumbnail);
   }
 
@@ -164,25 +151,24 @@ class Store {
   Future<void> saveLibrary(String name, String xml, List<String> categories) async {
     final file = _section('libraries')[name]?['file'] as String? ?? '${_newId()}.xml';
     await _write('libraries/$file', utf8.encode(xml));
-    _section('libraries')[name] = {'file': file, 'categories': categories};
-    await _writeIndex();
+    await _change(() => _section('libraries')[name] = {'file': file, 'categories': categories});
   }
 
   Future<void> removeLibrary(String name) async {
-    final file = _section('libraries').remove(name)?['file'];
-    await _writeIndex();
+    final file = _section('libraries')[name]?['file'];
+    await _change(() => _section('libraries').remove(name));
     if (file != null) await _delete('libraries/$file');
   }
 
   // Unsaved work
 
   Future<void> saveDraft(Draft draft) => _write(
-    'draft.json',
+    _draft,
     utf8.encode(jsonEncode({'id': draft.projectId, 'name': draft.name, 'xml': draft.xml})),
   );
 
   Future<Draft?> readDraft() async {
-    final text = await _readText('draft.json');
+    final text = await _readText(_draft);
     if (text == null) return null;
     try {
       final data = jsonDecode(text) as Map<String, dynamic>;
@@ -198,7 +184,7 @@ class Store {
     }
   }
 
-  Future<void> clearDraft() => _delete('draft.json');
+  Future<void> clearDraft() => _delete(_draft);
 
   // Shared parts: library blocks that projects have in common, stored once.
   // A project has a marker in their place, see assets/snap/project_saver.js.
@@ -227,6 +213,7 @@ class Store {
       for (final path in await _files.list('projects'))
         if (path.endsWith('.xml')) path,
       'draft.json',
+      ...await _files.list('drafts'),
     ];
     for (final path in users) {
       final text = await _readText(path);
@@ -245,7 +232,29 @@ class Store {
 
   String _newId() => DateTime.now().microsecondsSinceEpoch.toRadixString(36);
 
-  Future<void> _writeIndex() => _write('index.json', utf8.encode(jsonEncode(_index)));
+  Future<void> _readIndex() async {
+    final index = await _readText('index.json');
+    if (index == null) return;
+    try {
+      _index = jsonDecode(index) as Map<String, dynamic>;
+    } on FormatException {
+      _index = {};
+    }
+  }
+
+  Future<void> _changing = Future.value();
+
+  /// Changes the index and saves it, one change at a time. It is read again
+  /// first: on the web, another tab may have saved a project in the meantime.
+  Future<void> _change(void Function() change) {
+    final done = _changing.then((_) async {
+      await _readIndex();
+      change();
+      await _write('index.json', utf8.encode(jsonEncode(_index)));
+    });
+    _changing = done.catchError((_) {}); // whoever asked for it gets the error
+    return done;
+  }
 
   Future<void> _write(String path, List<int> bytes) => _files.write(path, bytes);
 

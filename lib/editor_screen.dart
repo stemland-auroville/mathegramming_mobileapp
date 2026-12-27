@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 
 import 'built_in_libraries.dart';
 import 'about_view.dart';
+import 'book_examples.dart';
+import 'book_links.dart';
 import 'covering_routes.dart';
 import 'dialogs.dart';
 import 'monitoring/analytics_manager.dart';
@@ -42,6 +44,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   EditorState _editor = const EditorState();
   String? _projectId;
 
+  /// The example from the book that is open, as long as it is not another project.
+  BookExample? _example;
+
   /// The start-up picture shows only once, not when the editor reloads.
   bool _startedOnce = false;
   bool _ready = false, _moreOpen = false, _projectsOpen = false, _aboutOpen = false, _busy = false;
@@ -57,6 +62,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     coveringRoutes.open.addListener(_coveringChanged);
+    bookLinks.waiting.addListener(_followLink);
     _start();
   }
 
@@ -64,11 +70,15 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     coveringRoutes.open.removeListener(_coveringChanged);
+    bookLinks.waiting.removeListener(_followLink);
     _page.close();
     super.dispose();
   }
 
-  void _coveringChanged() => setState(() {});
+  void _coveringChanged() {
+    setState(() {});
+    _followLink();
+  }
 
   Future<void> _start() async {
     try {
@@ -93,7 +103,18 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _ready) _page.resume();
+    if (!_ready) return;
+    if (state == AppLifecycleState.resumed) _page.resume();
+    if (state == AppLifecycleState.hidden) unawaited(_keepDraft());
+  }
+
+  /// The system can close the app at any time once it is out of sight.
+  Future<void> _keepDraft() async {
+    try {
+      await _snap.call('keepDraft');
+    } catch (error) {
+      debugPrint('draft in the background failed: $error');
+    }
   }
 
   @override
@@ -128,6 +149,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
         _reload();
       case 'state':
         setState(() => _editor = EditorState.from(message));
+        // from now on, a reload of the web page brings back this work
+        if (_editor.edited && _example != null) bookLinks.forgetAddress();
         CrashlyticsManager.instance.setKey(
           CrashlyticsManager.keyView,
           _editor.output ? 'output' : 'work',
@@ -181,6 +204,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       if (mounted) await showMessage(context, 'That did not work', '$error');
     } finally {
       _busy = false;
+      _followLink();
     }
   }
 
@@ -268,6 +292,7 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       await _addExample();
       final draft = await _store.readDraft();
       final last = _store.project(_store.lastProjectId);
+      final example = await _exampleToStartWith();
       if (draft != null) {
         _projectId = _store.project(draft.projectId)?.id;
         await _open({
@@ -277,6 +302,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
           'edited': true,
         });
         AnalyticsManager.instance.projectOpen(AnalyticsManager.fromReopen);
+      } else if (example != null) {
+        await _showExample(example);
       } else if (last != null) {
         _projectId = last.id;
         await _open({'xml': await _store.readProject(last.id), 'name': last.name, 'saved': true});
@@ -310,19 +337,24 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     }
   }
 
+  /// What every new project has.
+  Future<List<Library>> _libraries() async => [
+    ..._builtIn,
+    for (final name in _store.libraries) {'name': name, 'xml': await _store.readLibrary(name)},
+  ];
+
   Future<void> _newProject() async {
-    final result = await _snap.call('newProject', {
-      'libraries': [
-        ..._builtIn,
-        for (final name in _store.libraries) {'name': name, 'xml': await _store.readLibrary(name)},
-      ],
-    });
+    final result = await _snap.call('newProject', {'libraries': await _libraries()});
+    _leftExample();
     await _switchedTo(null);
     _reportFailed(result);
   }
 
-  Future<void> _open(Map<String, Object?> project) async =>
-      _reportFailed(await _snap.call('openProject', {...project, 'libraries': _builtIn}));
+  Future<void> _open(Map<String, Object?> project) async {
+    final result = await _snap.call('openProject', {...project, 'libraries': _builtIn});
+    _leftExample();
+    _reportFailed(result);
+  }
 
   void _reportFailed(Map<String, dynamic>? result) {
     final failed = (result?['failed'] as List? ?? []).join(', ');
@@ -334,6 +366,111 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
     await _clearDraft();
     await _store.setLastProject(id);
     setState(() => _projectsOpen = _spritesOpen = false);
+  }
+
+  // Examples from the book
+
+  /// The one of a link that opened the app, or the one that was open before the
+  /// editor had to reload. If a link has none here, [_followLink] handles it later.
+  Future<BookExample?> _exampleToStartWith() async {
+    final id = bookLinks.waiting.value;
+    return id == null ? _example : await bundledExample(id);
+  }
+
+  /// Opens the example of the link that was clicked last, when nothing else is
+  /// going on. A dialog that is open comes first.
+  void _followLink() {
+    if (!mounted || !_ready || _busy || coveringRoutes.open.value > 0) return;
+    final id = bookLinks.waiting.value;
+    if (id != null) _run(() => _openLinked(id));
+  }
+
+  Future<void> _openLinked(String id) async {
+    bookLinks.done(id);
+    final example = await _findExample(id);
+    if (example == null || !await _mayLeaveProject(forExample: true)) {
+      if (_example == null) bookLinks.forgetAddress();
+      return;
+    }
+    await _showExample(example);
+  }
+
+  /// Null after telling the user that there is none.
+  Future<BookExample?> _findExample(String id) async {
+    while (true) {
+      try {
+        final example = await bundledExample(id) ?? await newerExample(id);
+        if (example == null && mounted) {
+          await showMessage(
+            context,
+            'No example yet',
+            'This picture from the book does not have an example in Mathegramming yet.',
+          );
+        }
+        return example;
+      } on Exception catch (error) {
+        debugPrint('example failed: $error');
+        if (!mounted) return null;
+        final again = await confirm(
+          context,
+          title: 'This example could not be opened',
+          text: 'Check the internet and try again. Your project is still here.',
+          action: 'Try again',
+          cancel: 'Close',
+        );
+        if (!again) return null;
+      }
+    }
+  }
+
+  /// Opens [example] as a new project. Closing the app without changing it
+  /// brings back the last saved project, so that one stays noted.
+  Future<void> _showExample(BookExample example) async {
+    bookLinks.done(example.id);
+    await _sendDesk(); // before it opens: this layout starts with the block panel open
+    final result = await _snap.call('openExample', {
+      'xml': example.xml,
+      'name': example.title,
+      'libraries': await _libraries(),
+    });
+    _example = example;
+    _projectId = null;
+    await _clearDraft();
+    setState(() => _moreOpen = _projectsOpen = _aboutOpen = _spritesOpen = false);
+    AnalyticsManager.instance.projectOpen(AnalyticsManager.fromExample);
+    if (result?['outdated'] == true) {
+      _toast('Some blocks are missing. Please update Mathegramming.');
+    } else {
+      _toast('Example from the book. Press the flag to run it.');
+    }
+  }
+
+  void _leftExample() {
+    _example = null;
+    bookLinks.forgetAddress();
+  }
+
+  /// What the Save button shows: a wheel while saving (only if it takes more
+  /// than 0.2 s), then a tick for 1.5 s.
+  SaveState _saveState = SaveState.idle;
+  Timer? _saveTimer;
+
+  void _showSave(SaveState state) {
+    _saveTimer?.cancel();
+    if (state == SaveState.busy) {
+      _saveTimer = Timer(const Duration(milliseconds: 200), () => _setSave(SaveState.busy));
+      return;
+    }
+    _setSave(state);
+    if (state == SaveState.done) {
+      _saveTimer = Timer(const Duration(milliseconds: 1500), () => _setSave(SaveState.idle));
+    }
+  }
+
+  void _setSave(SaveState state) {
+    if (!mounted) return;
+    setState(() => _saveState = state);
+    unawaited(_snap.call('saving', {'state': state.name}));
   }
 
   Future<bool> _save() async {
@@ -349,18 +486,30 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       if (chosen == null) return false;
       name = _store.freeName(chosen);
     }
-    final project = (await _snap.call('getProject', {'name': name}))!;
-    AnalyticsManager.instance.projectSave(firstSave: _projectId == null);
-    _projectId = await _store.saveProject(
-      id: _projectId,
-      name: project['name'] as String,
-      xml: await _xmlToStore(project),
-      thumbnail: UriData.parse(project['thumbnail'] as String).contentAsBytes(),
-    );
-    await _clearDraft();
-    await _store.setLastProject(_projectId);
-    await _snap.call('markSaved', {'version': project['version']});
-    _toast('Saved to My Projects');
+    _showSave(SaveState.busy);
+    try {
+      final project = (await _snap.call('getProject', {'name': name}))!;
+      AnalyticsManager.instance.projectSave(firstSave: _projectId == null);
+      _projectId = await _store.saveProject(
+        id: _projectId,
+        name: project['name'] as String,
+        xml: await _xmlToStore(project),
+        thumbnail: UriData.parse(project['thumbnail'] as String).contentAsBytes(),
+      );
+      await _clearDraft();
+      await _store.setLastProject(_projectId);
+      await _snap.call('markSaved', {'version': project['version']});
+    } catch (error, stack) {
+      _showSave(SaveState.idle);
+      CrashlyticsManager.instance.recordError(
+        error,
+        stack,
+        reason: CrashlyticsManager.reasonAction,
+      );
+      _toast("Couldn't save. Try again.");
+      return false;
+    }
+    _showSave(SaveState.done);
     return true;
   }
 
@@ -379,9 +528,9 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   }
 
   /// Offers to save unsaved work. False if the user wants to stay here.
-  Future<bool> _mayLeaveProject() async {
+  Future<bool> _mayLeaveProject({bool forExample = false}) async {
     if (!_editor.edited) return true;
-    return switch (await askToSave(context, _editor.name)) {
+    return switch (await askToSave(context, _editor.name, forExample: forExample)) {
       SaveChoice.save => await _save(),
       SaveChoice.discard => true,
       null => false,
@@ -446,20 +595,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
 
   // Libraries
 
-  Future<void> _importLibrary() async {
-    setState(() => _moreOpen = false);
-    final file = await _pickXml();
-    if (file == null) return;
-    // Snap! names its exports "Shapes blocks.xml"
-    final name = file.$1.replaceFirst(RegExp(r'(?<=.) blocks$', caseSensitive: false), '');
-    final result = (await _snap.call('importLibrary', {'name': name, 'xml': file.$2}))!;
-    await _store.saveLibrary(name, file.$2, (result['categories'] as List).cast<String>());
-    setState(() => _projectsOpen = _spritesOpen = false);
-    await _snap.call('showBlocks');
-    AnalyticsManager.instance.libraryImport();
-    _toast('$name added, ${result['count']} blocks');
-  }
-
   Future<void> _libraryMenu(String category) async {
     final name = _store.libraryWith(category);
     if (name == null) return; // built in, or only part of this project
@@ -523,6 +658,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
       _snap.call('work');
     } else if (_editor.panel) {
       _snap.call('blocks');
+    } else if (kIsWeb && _example != null && !_editor.edited) {
+      _close(); // back to the book
     } else if (_lastBack case final last? when last.elapsed < _backAgain) {
       _close();
     } else {
@@ -556,9 +693,13 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
   bool _wide = false, _deskSent = false;
 
   void _syncDesk() {
-    if (!_ready || _deskSent == _wide) return;
+    if (_ready) _sendDesk();
+  }
+
+  Future<void> _sendDesk() async {
+    if (_deskSent == _wide) return;
     _deskSent = _wide;
-    _snap.call('desk', {'on': _wide});
+    await _snap.call('desk', {'on': _wide});
   }
 
   Future<void> _renameProject(SavedProject project) async {
@@ -636,6 +777,8 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                     WebBar(
                       name: _editor.name,
                       saved: _editor.saved,
+                      saveState: _saveState,
+                      fromBook: _example != null,
                       onNew: () => _run(() => _startNewProject(AnalyticsManager.fromWebBar)),
                       onOpen: () => _run(_importProject),
                       onDownload: () => _run(_export),
@@ -677,10 +820,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
                 AnalyticsManager.instance.programRun(AnalyticsManager.fromRail);
                 _editorAction('run');
               },
-              onStop: () {
-                AnalyticsManager.instance.programStop(AnalyticsManager.fromRail);
-                if (_ready) _snap.call('stop');
-              },
               onMore: () {
                 if (_ready) setState(() => _moreOpen = !_moreOpen);
               },
@@ -701,7 +840,6 @@ class _EditorScreenState extends State<EditorScreen> with WidgetsBindingObserver
             bottom: 24,
             child: MoreMenu(
               onNewProject: () => _run(() => _startNewProject(AnalyticsManager.fromMenu)),
-              onImportLibrary: () => _run(_importLibrary),
               onImportProject: () => _run(_importProject),
               onProjects: () => setState(() {
                 _moreOpen = false;

@@ -53,7 +53,8 @@ if (!window.Native && window.parent !== window) {
   <button id="sprite" aria-label="Change sprite"><img alt=""><b></b><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
   <div id="title"><b id="name">Untitled</b><span id="saved">Not saved</span></div>
   <div id="actions">
-    <button id="save" aria-label="Save"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h8V3"/><path d="M8 21v-7h8v7"/></svg><span>Save</span></button>
+    <button id="workStop" aria-label="Stop" hidden><svg viewBox="0 0 20 20"><path d="M6 1h8l5 5v8l-5 5H6l-5-5V6z" fill="#e5242b" stroke="none"/></svg></button>
+    <button id="save" aria-label="Save"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h8V3"/><path d="M8 21v-7h8v7"/></svg><i class="spin" aria-hidden="true"></i><svg class="tick" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span>Save</span></button>
     <button id="export" aria-label="Export"><svg viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M7 8l5-5 5 5"/><path d="M5 14v7h14v-7"/></svg><span>Export</span></button>
   </div>
   <div id="zoom" role="group" aria-label="Zoom">
@@ -63,7 +64,6 @@ if (!window.Native && window.parent !== window) {
     <button id="zoomFit" aria-label="Fit all blocks"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
   </div>
 
-  <div id="loading" role="status"><i></i><span></span></div>
   <aside id="desk" aria-label="Stage and sprites">
     <div id="deskBar">
       <button id="deskRun" aria-label="Run"><svg viewBox="0 0 14 14"><path d="M1.2 0.5V13.5" stroke="#00c800" stroke-width="1.3"/><path d="M1 3.5C11 3.5 2 7 13.5 7" stroke="#00c800" stroke-width="6" fill="none"/></svg></button>
@@ -88,7 +88,10 @@ if (!window.Native && window.parent !== window) {
 
 <div id="output" class="layer">
   <div id="status"><i></i><span>Stopped</span></div>
+  <div id="outputBar">
+  <button id="outputStop" aria-label="Stop" disabled><svg viewBox="0 0 20 20"><path d="M6 1h8l5 5v8l-5 5H6l-5-5V6z" fill="#e5242b" stroke="none"/></svg></button>
   <button id="closeOutput" aria-label="Back to working screen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
 </div>
 
 <div id="windowBar" role="toolbar" hidden>

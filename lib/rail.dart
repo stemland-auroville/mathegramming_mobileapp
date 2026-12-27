@@ -15,7 +15,6 @@ class Rail extends StatelessWidget {
     required this.onSprites,
     required this.onOutput,
     required this.onRun,
-    required this.onStop,
     required this.onMore,
     this.wide = false,
   });
@@ -29,7 +28,7 @@ class Rail extends StatelessWidget {
   /// A picture of the sprite whose scripts are open.
   final Uint8List? sprite;
   final bool blocksOn, spritesOn, outputOn, moreOn;
-  final VoidCallback onBlocks, onSprites, onOutput, onRun, onStop, onMore;
+  final VoidCallback onBlocks, onSprites, onOutput, onRun, onMore;
 
   @override
   Widget build(BuildContext context) {
@@ -76,7 +75,6 @@ class Rail extends StatelessWidget {
           ),
           if (!wide) ...[
             _item(_Control(label: 'Run', painter: _FlagPainter(), onTap: onRun)),
-            _item(_Control(label: 'Stop', painter: _StopPainter(), onTap: onStop)),
           ],
           _item(
             _Destination(
@@ -242,28 +240,4 @@ class _FlagPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_FlagPainter oldDelegate) => false;
-}
-
-class _StopPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    _onSnapGrid(canvas, size, const Color(0xFFC80000), (color) {
-      canvas.drawPath(
-        Path()..addPolygon(const [
-          Offset(4.32, 0),
-          Offset(9.68, 0),
-          Offset(14, 4.32),
-          Offset(14, 9.68),
-          Offset(9.68, 14),
-          Offset(4.32, 14),
-          Offset(0, 9.68),
-          Offset(0, 4.32),
-        ], true),
-        Paint()..color = color,
-      );
-    });
-  }
-
-  @override
-  bool shouldRepaint(_StopPainter oldDelegate) => false;
 }

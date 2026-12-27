@@ -59,6 +59,17 @@ void main() {
     expect(await store.readDraft(), isNull);
   });
 
+  test('two tabs do not undo what the other one saved', () async {
+    final one = await Store.openWith(FolderFiles(folder));
+    final two = await Store.openWith(FolderFiles(folder));
+    await two.saveProject(name: 'From two', xml: '<project/>');
+    await one.saveProject(name: 'From one', xml: '<project/>');
+    await Future.wait([one.setPanelWidth(0.4), one.setLastProject('x')]);
+    final later = await Store.openWith(FolderFiles(folder));
+    expect({for (final project in later.projects) project.name}, {'From one', 'From two'});
+    expect((later.panelWidth, later.lastProjectId), (0.4, 'x'));
+  });
+
   test('a library is stored once and put back into each project', () async {
     var store = await Store.openWith(FolderFiles(folder));
     await store.saveShared('a1-b2', r'<block $1 é/>');

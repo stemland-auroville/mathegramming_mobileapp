@@ -7,6 +7,8 @@ class WebBar extends StatelessWidget {
     super.key,
     required this.name,
     required this.saved,
+    this.saveState = SaveState.idle,
+    required this.fromBook,
     required this.onNew,
     required this.onOpen,
     required this.onDownload,
@@ -15,6 +17,10 @@ class WebBar extends StatelessWidget {
 
   final String name;
   final bool saved;
+  final SaveState saveState;
+
+  /// An example from the book, see book_examples.dart.
+  final bool fromBook;
   final VoidCallback onNew, onOpen, onDownload, onSave;
 
   @override
@@ -56,7 +62,11 @@ class WebBar extends StatelessWidget {
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
                 Text(
-                  saved ? 'Saved in this browser' : 'Not saved',
+                  saved
+                      ? 'Saved in this browser'
+                      : fromBook
+                      ? 'Not saved · Example from the book'
+                      : 'Not saved',
                   style: const TextStyle(fontSize: 12, color: quiet),
                 ),
               ],
@@ -66,15 +76,34 @@ class WebBar extends StatelessWidget {
           OutlinedButton(onPressed: onOpen, style: button, child: const Text('Open')),
           OutlinedButton(onPressed: onDownload, style: button, child: const Text('Download')),
           FilledButton(
-            onPressed: onSave,
+            onPressed: onSave, // taps while saving are ignored by the screen
             style: FilledButton.styleFrom(
               minimumSize: const Size(0, 44),
               padding: const EdgeInsets.symmetric(horizontal: 22),
             ),
-            child: const Text('Save'),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 10,
+              children: [
+                if (saveState == SaveState.busy)
+                  const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2.5, color: Color(0xFF381E72)),
+                  ),
+                if (saveState == SaveState.done) const Icon(Icons.check, size: 18),
+                Text(switch (saveState) {
+                  SaveState.busy => 'Saving…',
+                  SaveState.done => 'Saved',
+                  SaveState.idle => 'Save',
+                }),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 }
+
+/// What the Save button shows.
+enum SaveState { idle, busy, done }

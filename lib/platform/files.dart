@@ -15,6 +15,9 @@ abstract class Files {
   /// The paths of the files in [folder], such as projects/abc.xml.
   Future<List<String>> list(String folder);
 
+  /// Where unsaved work goes. Each open tab of the web version has its own.
+  Future<String> draftPath() async => 'draft.json';
+
   /// Removes what an interrupted write may have left behind.
   Future<void> tidy() async {}
 }

@@ -16,6 +16,9 @@ external JSPromise<JSAny?> _remove(JSString path);
 @JS('auroFiles.keys')
 external JSPromise<JSArray<JSString>> _keys();
 
+@JS('auroFiles.claimDraft')
+external JSPromise<JSString> _claimDraft();
+
 Future<Files> openAppFiles() async => BrowserFiles();
 
 /// Files in this browser only. Each one is saved in one transaction, so it is
@@ -32,6 +35,9 @@ class BrowserFiles extends Files {
 
   @override
   Future<void> delete(String path) async => await _remove(path.toJS).toDart;
+
+  @override
+  Future<String> draftPath() async => (await _claimDraft().toDart).toDart;
 
   @override
   Future<List<String>> list(String folder) async => [

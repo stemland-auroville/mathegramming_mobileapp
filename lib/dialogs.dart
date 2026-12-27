@@ -19,6 +19,7 @@ Future<bool> confirm(
   required String title,
   required String text,
   required String action,
+  String cancel = 'Cancel',
 }) async =>
     await showDialog<bool>(
       context: context,
@@ -27,7 +28,7 @@ Future<bool> confirm(
         content: Text(text),
         scrollable: true,
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(cancel)),
           TextButton(onPressed: () => Navigator.pop(context, true), child: Text(action)),
         ],
       ),
@@ -35,25 +36,29 @@ Future<bool> confirm(
     false;
 
 /// Null means: stay in this project.
-Future<SaveChoice?> askToSave(BuildContext context, String name) => showDialog<SaveChoice>(
-  context: context,
-  builder: (context) => AlertDialog(
-    title: Text('Save changes to "$name"?'),
-    content: const Text('If you don\'t save, your changes are lost.'),
-    scrollable: true,
-    actions: [
-      TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-      TextButton(
-        onPressed: () => Navigator.pop(context, SaveChoice.discard),
-        child: const Text('Don\'t save'),
+Future<SaveChoice?> askToSave(BuildContext context, String name, {bool forExample = false}) =>
+    showDialog<SaveChoice>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(forExample ? 'Save "$name" first?' : 'Save changes to "$name"?'),
+        content: Text(
+          '${forExample ? 'The example from the book opens in its place. ' : ''}'
+          'If you don\'t save, your changes are lost.',
+        ),
+        scrollable: true,
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, SaveChoice.discard),
+            child: const Text('Don\'t save'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, SaveChoice.save),
+            child: Text(forExample ? 'Save and open' : 'Save'),
+          ),
+        ],
       ),
-      FilledButton(
-        onPressed: () => Navigator.pop(context, SaveChoice.save),
-        child: const Text('Save'),
-      ),
-    ],
-  ),
-);
+    );
 
 Future<String?> pickOne(
   BuildContext context, {

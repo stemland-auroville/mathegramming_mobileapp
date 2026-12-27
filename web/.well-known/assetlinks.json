@@ -1,0 +1,10 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "org.stemland.mathegramming",
+    "sha256_cert_fingerprints": [
+      "79:10:32:97:5C:10:2D:F4:42:37:17:59:05:17:6D:34:62:C0:0D:FE:CB:FB:CC:3C:63:61:51:AC:14:8E:FF:32"
+    ]
+  }
+}]

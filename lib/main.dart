@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import 'covering_routes.dart';
 import 'about_view.dart';
+import 'book_links.dart';
 import 'editor_screen.dart';
 import 'monitoring/analytics_manager.dart';
 import 'monitoring/crashlytics_manager.dart';
@@ -11,6 +12,7 @@ import 'startup.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final startup = Startup.begin();
+  bookLinks.begin();
   registerSnapLicence();
   await CrashlyticsManager.instance.start();
   await AnalyticsManager.instance.start();
@@ -41,7 +43,11 @@ class SnapApp extends StatelessWidget {
         ),
         scaffoldBackgroundColor: const Color(0xFF141218),
       ),
-      home: EditorScreen(startup: startup),
+      // always the editor: bookLinks takes care of the link the app was opened with
+      onGenerateInitialRoutes: (_) => [
+        MaterialPageRoute<void>(builder: (_) => EditorScreen(startup: startup)),
+      ],
+      onGenerateRoute: (_) => null,
     );
   }
 }

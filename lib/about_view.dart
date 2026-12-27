@@ -127,7 +127,7 @@ class AboutViewState extends State<AboutView> {
                   text: '♥',
                   style: TextStyle(color: Color(0xFFFF5C7A)),
                 ),
-                TextSpan(text: ' in Stemland, Auroville'),
+                TextSpan(text: ' in STEMLand, Auroville'),
               ],
             ),
             style: TextStyle(fontSize: 13, color: _faint),
@@ -251,7 +251,7 @@ class AboutViewState extends State<AboutView> {
                         ),
                         const Text(
                           'Snap! is free software under the GNU Affero General Public License, '
-                          'version 3. Mathegramming includes Snap! with changes made by Stemland. '
+                          'version 3. Mathegramming includes Snap! with changes made by STEMLand. '
                           'Get the source code of Mathegramming at:',
                           style: TextStyle(fontSize: 13, height: 1.5, color: _quiet),
                         ),
@@ -275,7 +275,7 @@ class AboutViewState extends State<AboutView> {
                       onTap: () => showLicensePage(
                         context: context,
                         applicationName: 'Mathegramming',
-                        applicationLegalese: 'A project of Stemland, Auroville',
+                        applicationLegalese: 'A project of STEMLand, Auroville',
                       ),
                     ),
                   ]),

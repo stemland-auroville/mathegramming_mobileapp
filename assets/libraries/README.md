@@ -13,3 +13,6 @@ Snap! project, whose own blocks are used.
   made with.
 - A project's sprites and costumes are added as well, without their scripts,
   because blocks can depend on them.
+
+Keep only one version of a library here. Before a new version replaces the old
+one, see "A new version of the block library" in the main README.

@@ -60,13 +60,26 @@ var ProjectSaver = (function () {
     }
 
     /*
+        A serializer for single blocks. "new SnapSerializer()" also makes a whole
+        stage each time, which takes most of the time when done for every block.
+    */
+    function blockSerializer(scene) {
+        return Object.assign(Object.create(SnapSerializer.prototype), {
+            scene: scene, objects: {}, mediaDict: {}, noPrims: false
+        });
+    }
+
+    /*
         One block definition as text, or null if it shares an object with other
         parts of the project: those need Snap's own numbering, from one go.
         The list of a block's own variables has a number that nothing refers to.
     */
     function definitionText(definition) {
-        const text = new SnapSerializer().serialize(definition)
-            .replace(/(<variables><list[^>]*?) id="\d+"/, '$1');
+        return plainText(blockSerializer(SnapApp.ide.scene).serialize(definition));
+    }
+
+    function plainText(xml) {
+        const text = xml.replace(/(<variables><list[^>]*?) id="\d+"/, '$1');
         return /<ref | id="| mediaID="/.test(text) ? null : text;
     }
 
@@ -84,16 +97,17 @@ var ProjectSaver = (function () {
     /*
         Answers {xml, shared}: shared is the hash of the shared part, or null if
         xml is complete. budget is how many ms to work before letting the screen
-        update. Answers null if the project changed meanwhile.
+        update. isComplete: one file, without a shared part. Answers null if the
+        project changed meanwhile.
     */
-    async function save(ide, budget) {
+    async function save(ide, budget, isComplete) {
         const version = ide.version, scene = ide.scene,
             definitions = scene.stage.globalBlocks.slice(),
             [start, end] = libraryRange(definitions), texts = [], hash = newHash();
         let sharedSize = 0, until = performance.now() + budget;
 
         for (const definition of definitions) {
-            const text = definitionText(definition);
+            const text = LibraryLoader.currentText(definition);
             if (text === null) {return {xml: wholeProject(ide), shared: null}; }
             if (texts.length >= start && texts.length < end) {
                 sharedSize += text.length;
@@ -107,8 +121,9 @@ var ProjectSaver = (function () {
             }
         }
 
+        LibraryCache.capture(ide); // the libraries of a project opened since the last save
         LibraryCache.checked(definitions, texts, version);
-        const share = sharedSize >= MIN_SHARED, id = share ? hash.toString() : null;
+        const share = !isComplete && sharedSize >= MIN_SHARED, id = share ? hash.toString() : null;
         definitions.forEach((definition, index) => {
             const text = !share || index < start || index >= end ? texts[index]
                 : index === start ? marker(id) : '';
@@ -130,7 +145,9 @@ var ProjectSaver = (function () {
     return {
         save: save,
         wholeProject: wholeProject,
+        blockSerializer: blockSerializer,
         definitionText: definitionText,
+        plainText: plainText,
         libraryRange: libraryRange,
         newHash: newHash,
 

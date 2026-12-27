@@ -1,0 +1,1 @@
+<script x="20" y="20"><block s="setHeading"><l>90</l></block><block s="setSize"><l>2</l></block><block s="gotoXY"><l>-170</l><l>150</l></block><block s="down"></block><block s="doRepeat"><l>4</l><script><block s="forward"><l>60</l></block><block s="turn"><block s="reportQuotient"><l>360</l><l>4</l></block></block></script></block><block s="up"></block></script>

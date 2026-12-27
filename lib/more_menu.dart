@@ -5,13 +5,12 @@ class MoreMenu extends StatelessWidget {
   const MoreMenu({
     super.key,
     required this.onNewProject,
-    required this.onImportLibrary,
     required this.onImportProject,
     required this.onProjects,
     required this.onAbout,
   });
 
-  final VoidCallback onNewProject, onImportLibrary, onImportProject, onProjects, onAbout;
+  final VoidCallback onNewProject, onImportProject, onProjects, onAbout;
 
   @override
   Widget build(BuildContext context) {
@@ -32,13 +31,6 @@ class MoreMenu extends StatelessWidget {
                 'New project',
                 'Start with an empty one',
                 onNewProject,
-              ),
-              _entry(
-                Icons.library_add_outlined,
-                'Import library',
-                'Add blocks from a .xml file',
-                onImportLibrary,
-                color: const Color(0xFFFF8FA3),
               ),
               _entry(
                 Icons.drive_folder_upload_outlined,

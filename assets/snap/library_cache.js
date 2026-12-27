@@ -17,11 +17,10 @@ var LibraryCache = (function () {
     /*
         A set is {definitions, texts, text, hash, version of the project in which
         it was last checked, dirty}. The blocks of a set are in one project, or
-        in none. waiting: projects and libraries that are still being built.
+        in none. waiting: projects and libraries to make sets of.
     */
     let sets = [], waiting = [], injected = [], moved = [];
     const known = new Map(); // hash of a library file -> hash of its blocks
-    const texts = new WeakMap(); // definition -> its text when it was built
 
     const cache = {
         onKnown: () => {}, // set by editor.js
@@ -30,19 +29,12 @@ var LibraryCache = (function () {
             Object.entries(pairs || {}).forEach(([file, blocks]) => known.set(file, blocks));
         },
 
-        // library_loader.js calls this right after it has built a block
-        built(definition) {
-            if (waiting.some(each => each.library)) {
-                texts.set(definition, ProjectSaver.definitionText(definition));
-            }
-        },
-
         /*
             A project is about to be opened from xml, or from nothing. Answers
             the xml without the blocks that a set has, if there is one.
         */
         beforeOpening(xml) {
-            waiting = [];
+            cache.capture(SnapApp.ide);
             injected = [];
             moved = [];
             sets = sets.filter(isUnchanged);
@@ -82,8 +74,8 @@ var LibraryCache = (function () {
         move: move,
 
         // a project file is being opened
-        opening(xml) {
-            waiting.push({xml: xml});
+        opening() {
+            waiting.push({});
         },
 
         // a library file is being imported. Fill in "definitions" of the answer
@@ -99,7 +91,7 @@ var LibraryCache = (function () {
             moved = [];
         },
 
-        // every script is built: remember the sets
+        // remember the sets
         capture(ide) {
             const all = waiting;
             waiting = [];
@@ -121,6 +113,17 @@ var LibraryCache = (function () {
             });
         },
 
+        /*
+            Snap! gives the project a new version when it is marked saved, though
+            nothing changed. Without this, the next project to open would compare
+            every block of the library again, which takes seconds on a phone.
+        */
+        stillSame(before, after) {
+            sets.forEach(set => {
+                if (set.version === before) {set.version = after; }
+            });
+        },
+
         // something changed library blocks, or may have
         changed() {
             const stage = SnapApp.ide.stage;
@@ -138,7 +141,7 @@ var LibraryCache = (function () {
         const ide = SnapApp.ide, blocks = ide.stage.globalBlocks;
         if (!blocks.includes(set.definitions[0]) || ide.version === set.version) {return true; }
         // edited since the last check: compare every block
-        cache.checked(blocks, blocks.map(each => ProjectSaver.definitionText(each)), ide.version);
+        cache.checked(blocks, blocks.map(each => LibraryLoader.currentText(each)), ide.version);
         return !set.dirty;
     }
 
@@ -148,9 +151,8 @@ var LibraryCache = (function () {
         if (!definitions.length || sets.some(each => each.definitions[0] === definitions[0])) {
             return;
         }
-        const list = isImport ? definitions.map(each => texts.get(each))
-            : textsIn(found.xml, definitions);
-        if (!list || list.some(each => !each)) {return; }
+        const list = definitions.map(each => LibraryLoader.originalText(each));
+        if (list.some(each => !each)) {return; }
         const text = list.join('');
         if (text.length < MIN_SIZE) {return; }
         const set = {
@@ -170,7 +172,7 @@ var LibraryCache = (function () {
     function belongTo(set, stage) {
         set.definitions.forEach(each => {
             each.receiver = stage;
-            if (each.body) {each.body.receiver = stage; }
+            if (!LibraryLoader.isWaiting(each) && each.body) {each.body.receiver = stage; }
         });
     }
 
@@ -178,21 +180,12 @@ var LibraryCache = (function () {
         belongTo(set, stage);
         moved.push(set);
         stage.globalBlocks.push(...set.definitions);
+        LibraryLoader.resume(set.definitions);
     }
 
     function libraryRun(blocks) {
         const [start, end] = ProjectSaver.libraryRange(blocks);
         return blocks.slice(start, end);
-    }
-
-    // the text of each of these blocks in a project file
-    function textsIn(xml, definitions) {
-        const start = xml.indexOf('<blocks>'), list = xml.slice(
-                start + 8, xml.indexOf('</blocks>', start)
-            ).split(/(?=<block-definition )/),
-            all = SnapApp.ide.stage.globalBlocks, first = all.indexOf(definitions[0]);
-        return start < 0 || list.length !== all.length ? null
-            : list.slice(first, first + definitions.length);
     }
 
     function textHash(text) {

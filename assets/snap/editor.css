@@ -37,21 +37,18 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #actions button {
   height: 44px; padding: 0 14px 0 10px; border-radius: 22px; background: #1f1f22; gap: 6px; font-size: 13px; font-weight: 600;
 }
+#save .spin { display: none; width: 16px; height: 16px; margin: 2px; border: 2.5px solid #4a4458; border-top-color: #d0bcff; border-radius: 50%; animation: spin .8s linear infinite; flex: none; }
+#save.busy .spin { display: block; }
+#save .tick { display: none; stroke: #69f0ae; stroke-width: 2.5; }
+#save.busy svg, #save.done svg { display: none; }
+#save.done .tick { display: block; }
+#save.busy { opacity: 1; pointer-events: none; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #save .spin { animation-duration: 2.4s; } }
 #zoom { position: absolute; right: calc(12px + var(--right)); bottom: 12px; height: 44px; border-radius: 22px; background: #1f1f22; display: flex; align-items: center; }
 #zoom button { width: 44px; height: 44px; }
 #zoomLabel { width: 44px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
 button:active { opacity: .7; }
-#loading {
-  position: absolute; left: calc(12px + var(--panel, 0px)); bottom: 12px; height: 32px; padding: 0 12px; border-radius: 16px;
-  background: #1f1f22; display: none; align-items: center; gap: 8px; font-size: 13px; font-variant-numeric: tabular-nums;
-}
-#loading.on { display: flex; }
-/* Progress is drawn, not animated: an endless animation in an Android web view
-   takes so much time that the loading itself gets much slower */
-#loading i {
-  width: 14px; height: 14px; border-radius: 7px;
-  background: conic-gradient(#ff5c7a var(--done, 0%), #5f5b66 0);
-}
 #boot {
   position: absolute; inset: 0; background: #2f2f33; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 12px; font-size: 13px; color: #cac4d0;
@@ -98,7 +95,7 @@ button:active { opacity: .7; }
 #grip::before { content: ""; width: 2px; height: 20px; border: solid #21005d; border-width: 0 2px; box-sizing: content-box; }
 #grip::after { content: ""; position: absolute; inset: -20px -12px; }
 #panel[hidden] ~ #grip, #panel.away ~ #grip, .dialog #grip, .lifted #grip { display: none; }
-.covered #sprite, .covered #title, .covered #actions, .covered #zoom, .covered #loading { display: none; }
+.covered #sprite, .covered #title, .covered #actions, .covered #zoom { display: none; }
 
 #ghost { position: absolute; left: 0; top: 0; pointer-events: none; opacity: .85; display: none; filter: drop-shadow(0 6px 10px rgba(0,0,0,.5)); }
 #bin {
@@ -112,8 +109,8 @@ button:active { opacity: .7; }
 #bin.over { transform: scale(1.7); color: #ff5449; }
 .lifted #ghost { opacity: 1; filter: none; }
 .lifted #bin, .lifted #hint { display: flex; }
-.lifted #sprite, .lifted #loading, .lifted #actions, .lifted #zoom, .lifted #toast { display: none; }
-.dialog #sprite, .dialog #windowBar, .dialog #loading, .dialog #title, .dialog #actions, .dialog #zoom { display: none; }
+.lifted #sprite, .lifted #actions, .lifted #zoom, .lifted #toast { display: none; }
+.dialog #sprite, .dialog #windowBar, .dialog #title, .dialog #actions, .dialog #zoom { display: none; }
 /* the frame of a window that Snap! draws, such as the block editor */
 #windowBar {
   position: absolute; left: 0; right: 0; top: 0; height: 56px; padding: 0 calc(12px + var(--right)) 0 16px; background: #2b2930;
@@ -125,7 +122,7 @@ button:active { opacity: .7; }
 #windowBar button { height: 44px; min-width: 44px; padding: 0 16px; border-radius: 22px; color: #d0bcff; font-size: 14px; font-weight: 700; }
 #windowUndo { padding: 0 !important; color: #e6e0e9 !important; }
 #windowBar button.main { background: #d0bcff; color: #21005d; }
-.window #sprite, .window #title, .window #actions, .window #zoom, .window #loading { display: none; }
+.window #sprite, .window #title, .window #actions, .window #zoom { display: none; }
 .pill {
   position: absolute; left: 50%; transform: translateX(-50%); height: 44px; padding: 0 16px; border-radius: 22px; background: #e6e0e9;
   color: #1d1b20; display: none; align-items: center; gap: 12px; font-size: 13px; white-space: nowrap;
@@ -144,7 +141,15 @@ button:active { opacity: .7; }
 }
 #status i { width: 10px; height: 10px; border-radius: 5px; background: #938f99; }
 #status.on i { background: #69f0ae; }
-#closeOutput { position: absolute; right: calc(12px + var(--right)); top: 12px; width: 44px; height: 44px; border-radius: 22px; background: #2b2930; }
+#outputBar { position: absolute; right: calc(12px + var(--right)); top: 12px; display: flex; gap: 8px; }
+#closeOutput { width: 44px; height: 44px; border-radius: 22px; background: #2b2930; }
+#outputStop { width: 56px; height: 44px; border-radius: 22px; background: #2b2930; }
+#outputStop svg, #workStop svg { width: 21px; height: 21px; }
+#outputStop:disabled { opacity: .4; }
+#actions #workStop { width: 56px; padding: 0; justify-content: center; animation: stopGlow 1.6s ease-in-out infinite; }
+#workStop[hidden] { display: none; }
+@keyframes stopGlow { 0%, 100% { box-shadow: 0 0 0 0 rgba(255, 92, 92, .55); } 50% { box-shadow: 0 0 0 6px rgba(255, 92, 92, 0); } }
+@media (prefers-reduced-motion: reduce) { #actions #workStop { animation: none; } }
 
 /* A computer's large window: the stage and the sprites beside the scripts */
 #desk { display: none; }

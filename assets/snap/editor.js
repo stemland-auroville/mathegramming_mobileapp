@@ -11,7 +11,7 @@
 
 var world; // Snap! expects this global
 var SnapApp = (function () {
-    const ROSE = new Color(255, 92, 122); // every library: #ff5c7a
+    const ROSE = new Color(255, 92, 122); // a library category with no colour of its own
     const SCALE = 1.2;                    // size of blocks in the working area at 100%
     const MIN_ZOOM = 0.4, MAX_ZOOM = 2, READABLE = 0.75;
     const TOP = 92; // px, below the names of the sprite and the project
@@ -32,7 +32,7 @@ var SnapApp = (function () {
     const $ = id => document.getElementById(id);
     let ide, view = 'work', zoom = 1,
         panelOpen = false, panelFull = false, category = 'motion', panelDirty = true,
-        hasFile = false, undoTarget = null, toastTimer = 0,
+        hasFile = false, exampleScripts = [], undoTarget = null, toastTimer = 0,
         lastState = '', lastSprite = '', lastPoll = 0, draftVersion = 0, changedAt = 0, isDrafting = false,
         keyboardHeight = 0,
         panelShare = null, // of the width, or null until the user picks one
@@ -50,7 +50,9 @@ var SnapApp = (function () {
     // Nothing a user typed is sent: names of their own blocks and categories
     // become "custom".
 
-    const builtIn = {specs: new Set(), categories: new Set()};
+    const builtIn = {specs: new Set(), categories: new Set(), files: new Set()};
+    // category name -> Color, from the <palette> of the libraries that come with the app
+    const libraryColours = new Map();
     let hadFirstBlock = false;
 
     function track(name, params) {
@@ -59,12 +61,61 @@ var SnapApp = (function () {
 
     // the blocks and categories of the libraries that come with the app
     function learnBuiltIn(xml) {
+        if (builtIn.files.has(xml)) {return; }
+        builtIn.files.add(xml);
         const decode = text => text.replace(/&(apos|quot|lt|gt|amp);/g, (_, entity) =>
             ({apos: "'", quot: '"', lt: '<', gt: '>', amp: '&'})[entity]);
         for (const match of xml.matchAll(/<block-definition s="([^"]*)"[^>]*category="([^"]*)"/g)) {
             builtIn.specs.add(decode(match[1]));
             builtIn.categories.add(decode(match[2]));
         }
+        coloursInText(xml).forEach((color, name) => libraryColours.set(name, color));
+    }
+
+    /*
+        The colours of a library's categories, read from the text of its
+        <palette>: Snap! removes the palette from a file it has loaded once.
+    */
+    function coloursInText(xml) {
+        const colours = new Map(), palette = /<palette>(.*?)<\/palette>/s.exec(xml);
+        for (const [tag] of (palette ? palette[1] : '').matchAll(/<category [^>]*>/g)) {
+            const name = / name="([^"]*)"/.exec(tag), color = / color="([^"]*)"/.exec(tag),
+                rgb = color ? color[1].split(',').map(Number) : [];
+            if (name && rgb.length >= 3 && rgb.slice(0, 3).every(Number.isFinite)) {
+                colours.set(
+                    XML_Element.prototype.unescape(name[1]), new Color(rgb[0], rgb[1], rgb[2])
+                );
+            }
+        }
+        return colours;
+    }
+
+    /*
+        A saved project keeps the colours its categories had then (rose, before
+        the libraries' own colours were used). Categories of the libraries that
+        come with the app get those libraries' colours, before any block is made.
+    */
+    function withLibraryColours(xml) {
+        if (!libraryColours.size || !xml) {return xml; }
+        return xml.replace(/<palette>.*?<\/palette>/gs, palette =>
+            palette.replace(/<category [^>]*>/g, tag => {
+                const name = / name="([^"]*)"/.exec(tag),
+                    color = name && libraryColours.get(XML_Element.prototype.unescape(name[1]));
+                return color && / color="/.test(tag) ?
+                    tag.replace(/ color="[^"]*"/, ` color="${color.r},${color.g},${color.b},1"`) : tag;
+            })
+        );
+    }
+
+    // dark text on a light colour, white on a dark one
+    function textOn(color) {
+        const channel = value => {
+                value /= 255;
+                return value <= 0.03928 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4);
+            },
+            light = 0.2126 * channel(color.r) + 0.7152 * channel(color.g) +
+                0.0722 * channel(color.b);
+        return 1.05 / (light + 0.05) >= 3 ? '#fff' : '#141218';
     }
 
     function safeCategory(name) {
@@ -859,7 +910,10 @@ var SnapApp = (function () {
     function renderPanel() {
         const tabs = $('tabs'), tools = element('div'),
             all = CATEGORIES.concat(
-                libraryNames().map(name => [name, name, '#ff5c7a', '#141218'])
+                libraryNames().map(name => {
+                    const color = SpriteMorph.prototype.customCategories.get(name) || ROSE;
+                    return [name, name, color.toString(), textOn(color)];
+                })
             );
         panelDirty = false;
         if (!all.some(each => each[0] === category)) {category = 'motion'; }
@@ -1235,6 +1289,8 @@ var SnapApp = (function () {
         $('status').lastElementChild.textContent = running ? 'Running' : 'Stopped';
         $('deskStatus').classList.toggle('on', running);
         $('deskStatus').lastElementChild.textContent = running ? 'Running' : 'Stopped';
+        $('outputStop').disabled = !running;
+        $('workStop').hidden = !running;
         post(state);
     }
 
@@ -1251,20 +1307,11 @@ var SnapApp = (function () {
         $('world').style.transform = shift ? 'translateY(' + -shift + 'px)' : '';
     }
 
-    function showLoading() {
-        const percent = Math.floor(LibraryLoader.progress * 100);
-        $('loading').classList.toggle('on', LibraryLoader.pending > 0);
-        $('loading').lastElementChild.textContent = 'Loading library… ' + percent + '%';
-        $('loading').style.setProperty('--panel', panelInset() + 'px');
-        $('loading').style.setProperty('--done', percent + '%');
-    }
-
     function poll(now) {
         if (now - lastPoll < 200) {return; }
         lastPoll = now;
         sendState();
         clearKeyboard();
-        showLoading();
         document.body.classList.toggle('dialog', world.children.some(each =>
             each instanceof DialogBoxMorph && each.isVisible && !isWindow(each)
         ));
@@ -1274,7 +1321,7 @@ var SnapApp = (function () {
             renderPanel();
         }
         // keep a copy of unsaved work, in case the phone closes the app
-        if (!LibraryLoader.pending && ide.version !== draftVersion && ide.hasUnsavedEdits()) {
+        if (ide.version !== draftVersion && ide.hasUnsavedEdits()) {
             if (changedAt !== ide.version) {
                 changedAt = ide.version;
             } else if (Date.now() - changedAt > 1500 && !world.hand.children.length &&
@@ -1303,6 +1350,21 @@ var SnapApp = (function () {
         } finally {
             isDrafting = false;
         }
+    }
+
+    /*
+        The app goes to the background, where the phone can close it at any time.
+        poll() waits for a quiet moment to keep a copy, but there may not be one
+        any more: so all at once, also while a program runs.
+    */
+    async function saveDraftNow() {
+        if (ide.version === draftVersion || !ide.hasUnsavedEdits()) {return; }
+        const version = ide.version, saved = await ProjectSaver.save(ide, Infinity);
+        // a block in the hand is not in the copy: poll() makes another one later
+        if (!world.hand.children.length) {draftVersion = version; }
+        post({
+            type: 'draft', name: ide.getProjectName(), xml: saved.xml, shared: saved.shared
+        });
     }
 
     // Projects and libraries ---------------------------------------------
@@ -1480,8 +1542,42 @@ var SnapApp = (function () {
         );
     }
 
+    // The scripts in the working area, without those that start with a hat
+    function looseScripts() {
+        return ide.currentSprite.scripts.children.filter(each =>
+            each instanceof BlockMorph && !(each instanceof HatBlockMorph)
+        );
+    }
+
+    /*
+        Runs the project. The examples from the book have no "when flag clicked"
+        block, so the flag would do nothing: then their own scripts run, one after
+        the other. A project that is saved from one still works that way as long as
+        it has only one script.
+    */
+    function runProject() {
+        ide.runScripts();
+        if (ide.stage.threads.processes.length) {return; }
+        const loose = looseScripts(),
+            fromBook = loose.filter(each => exampleScripts.includes(each));
+        runInTurn(fromBook.length ? fromBook : loose.length === 1 ? loose : []);
+    }
+
+    function runInTurn([script, ...rest]) {
+        if (!script) {return; }
+        const process = ide.stage.threads.startProcess(
+            script, ide.currentSprite, false, false,
+            rest.length ? () => {
+                if (process.readyToTerminate) {return; } // by Stop or an error
+                // Snap! is still tidying its list of processes
+                setTimeout(() => runInTurn(rest));
+            } : null
+        );
+    }
+
     function opened(name) {
         hadFirstBlock = false;
+        exampleScripts = [];
         ide.setProjectName(name || '');
         ide.recordSavedChanges();
         draftVersion = ide.version;
@@ -1516,7 +1612,7 @@ var SnapApp = (function () {
 
         run() {
             show('output');
-            ide.runScripts();
+            runProject();
         },
 
         stop() {
@@ -1537,6 +1633,48 @@ var SnapApp = (function () {
             return {failed: failed};
         },
 
+        /*
+            A new project with an example from the book, see
+            lib/book_examples.dart: a <script>, or an <example> with scripts and
+            the <blocks> they need. "outdated" if it uses blocks that are not in
+            the libraries.
+        */
+        openExample({xml, name, libraries}) {
+            const model = ide.serializer.parse(xml),
+                {failed} = api.newProject({libraries: libraries}),
+                sprite = ide.currentSprite,
+                blocks = model.childNamed('blocks'),
+                scale = SyntaxElementMorph.prototype.scale;
+            if (blocks) {
+                ide.serializer.loadBlocksModel(blocks, ide.stage).global.forEach(def => {
+                    def.receiver = ide.stage;
+                    ide.stage.globalBlocks.push(def);
+                });
+                ide.flushPaletteCache();
+                ide.refreshPalette();
+            }
+            (model.tag === 'script' ? [model] : model.childrenNamed('script')).forEach(each => {
+                const script = ide.serializer.loadScriptModel(each, sprite),
+                    {x = 20, y = 20} = each.attributes;
+                script.setPosition(
+                    sprite.scripts.topLeft().add(new Point(+x * scale, +y * scale))
+                );
+                sprite.scripts.add(script);
+                script.fixBlockColor(null, true);
+            });
+            sprite.scripts.adjustBounds();
+            sprite.hide(); // the arrow would cover part of the drawing
+            opened(name);
+            exampleScripts = looseScripts();
+            sendState();
+            return {
+                failed: failed,
+                outdated: exampleScripts.some(script => script.allChildren().some(each =>
+                    each instanceof BlockMorph && each.selector === 'errorObsolete'
+                ))
+            };
+        },
+
         openProject({xml, name, saved, edited, libraries}) {
             const tag = rootTag(xml);
             if (tag === 'blocks') {
@@ -1546,10 +1684,13 @@ var SnapApp = (function () {
                 throw new Error('This is not a Snap! project file.');
             }
             ide.stopAllScripts();
-            const rest = LibraryCache.beforeOpening(fromRoot(xml));
+            (libraries || []).forEach(library => {
+                if (library.builtIn) {learnBuiltIn(library.xml); }
+            });
+            const rest = withLibraryColours(LibraryCache.beforeOpening(fromRoot(xml)));
             SpriteMorph.prototype.initBlocks();
             const keepOld = LibraryLoader.begin();
-            LibraryCache.opening(fromRoot(xml));
+            LibraryCache.opening();
             let project;
             try {
                 project = loadProject(tag, rest);
@@ -1580,7 +1721,8 @@ var SnapApp = (function () {
         },
 
         /*
-            Library blocks show up in rose categories, stored in the project.
+            Library blocks show up in categories with the library's own colours
+            (rose if it has none), stored in the project.
             Blocks that already are in a category of their own stay in it, the
             others go into one that is named after the library.
         */
@@ -1592,20 +1734,22 @@ var SnapApp = (function () {
                 names = ready && ready.names || categoriesOf(model, label, true),
                 entry = ready ? null : LibraryCache.importing(xml),
                 categories = SpriteMorph.prototype.customCategories,
-                before = new Map(categories);
+                before = new Map(categories),
+                own = coloursInText(xml),
+                colourOf = each => own.get(each) || libraryColours.get(each) || ROSE;
             let blocks;
             if (ready) {
                 model.children = model.children.filter(each => each.tag !== 'block-definition');
                 Object.assign(ready, {file: {model: model, sprites: sprites}, names: names});
             }
-            names.forEach(each => categories.set(each, ROSE));
+            names.forEach(each => categories.set(each, colourOf(each)));
             try {
                 blocks = ide.serializer.loadBlocksModel(model, ide.stage);
             } catch (err) {
                 SpriteMorph.prototype.customCategories = before;
                 throw err;
             }
-            names.forEach(each => categories.set(each, ROSE)); // not the file's colours
+            names.forEach(each => categories.set(each, colourOf(each)));
             Array.from(categories.keys()).forEach(key => {
                 if (!names.includes(key) && !before.has(key)) {categories.delete(key); }
             });
@@ -1653,15 +1797,14 @@ var SnapApp = (function () {
 
         // complete: one file with everything in it, to take out of the app
         async getProject({name, complete}) {
-            await LibraryLoader.finish(); // a saved project needs every script
-            // and its pictures, which the browser decodes a moment later
+            // a saved project needs its pictures, which the browser decodes a moment later
             for (let i = 0; i < 60 && ide.stage.allAssets().some(each => each.loaded !== true); i += 1) {
                 await new Promise(resolve => setTimeout(resolve, 50));
             }
             if (name) {ide.setProjectName(name); }
             let saved = null;
-            for (let i = 0; i < 3 && !complete && !saved; i += 1) {
-                saved = await ProjectSaver.save(ide, 30);
+            for (let i = 0; i < 3 && !saved; i += 1) {
+                saved = await ProjectSaver.save(ide, 30, complete);
             }
             saved = saved || {xml: ProjectSaver.wholeProject(ide), shared: null};
             return {
@@ -1673,6 +1816,8 @@ var SnapApp = (function () {
             };
         },
 
+        keepDraft: saveDraftNow,
+
         getShared({hash}) {
             return {text: ProjectSaver.sharedText(hash)};
         },
@@ -1682,9 +1827,21 @@ var SnapApp = (function () {
             hasFile = true;
             if (ide.version === version) {
                 ide.recordSavedChanges();
+                // saving changed nothing in the blocks: what was checked still holds
+                LibraryCache.stillSame(version, ide.version);
                 draftVersion = ide.version;
             }
             sendState();
+        },
+
+        // the Save button: a small wheel while the app saves, then a tick
+        saving({state}) {
+            const button = $('save');
+            button.classList.toggle('busy', state === 'busy');
+            button.classList.toggle('done', state === 'done');
+            button.setAttribute('aria-busy', state === 'busy' ? 'true' : 'false');
+            button.lastElementChild.textContent =
+                {busy: 'Saving…', done: 'Saved'}[state] || 'Save';
         },
 
         forgetFile() {
@@ -1824,7 +1981,6 @@ var SnapApp = (function () {
         return stage.threads.processes.length > 0 || stage.threads.halos.length > 0 ||
             world.animations.length > 0 || world.broken.length > 0 ||
             world.hand.children.length > 0 || !!gesture || !!world.cursor ||
-            LibraryLoader.pending > 0 ||
             // "when <condition>" scripts have to be checked all the time
             hasConditions(stage) ||
             // the camera, and displays of things that change by themselves
@@ -1916,13 +2072,21 @@ var SnapApp = (function () {
         $('zoomFit').onclick = () => zoomToFit();
         $('deskRun').onclick = () => {
             track('program_run', {from: 'stage_button'});
-            ide.runScripts();
+            runProject();
         };
         $('deskStop').onclick = () => {
             track('program_stop', {from: 'stage_button'});
             ide.stopAllScripts();
         };
         $('deskFull').onclick = () => show('output');
+        $('outputStop').onclick = () => {
+            track('program_stop', {from: 'output_screen'});
+            ide.stopAllScripts();
+        };
+        $('workStop').onclick = () => {
+            track('program_stop', {from: 'blocks_screen'});
+            ide.stopAllScripts();
+        };
         // a computer's keyboard: save to My Projects, not Snap's own way
         window.addEventListener('keydown', event => {
             if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {

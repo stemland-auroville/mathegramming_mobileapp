@@ -1,13 +1,13 @@
 #!/bin/bash
 # Creates the key that signs release builds. Run it once:  bash tool/create_key.sh
 #
-# Writes android/app/keystore.jks and android/key.properties. Git ignores
+# Writes android/app/mathegramming_keystore.jks and android/key.properties. Git ignores
 # both. Never share them, and keep a backup outside this project.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 umask 077 # only you can read the new files
 
-keystore=android/app/keystore.jks
+keystore=android/app/mathegramming_keystore.jks
 properties=android/key.properties
 for file in "$keystore" "$properties"; do
   if [ -e "$file" ]; then
@@ -39,15 +39,15 @@ done
 
 # through the environment, so the password never shows in the list of programs
 SNAP_KEY_PASSWORD=$password "$keytool" -genkeypair -keystore "$keystore" -storetype PKCS12 \
-  -alias upload -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Mathegramming" \
+  -alias mathegramming -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Mathegramming, O=Stemland, L=Auroville, C=IN" \
   -storepass:env SNAP_KEY_PASSWORD -keypass:env SNAP_KEY_PASSWORD
 
 escaped=${password//\\/\\\\} # a backslash is special in this file
 cat > "$properties" <<END
 storePassword=$escaped
 keyPassword=$escaped
-keyAlias=upload
-storeFile=keystore.jks
+keyAlias=mathegramming
+storeFile=mathegramming_keystore.jks
 END
 
 echo
