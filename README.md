@@ -127,8 +127,16 @@ App integrity, and publish the web version again.
 The app uses the Firebase project `mathegramming` (`lib/firebase_options.dart`,
 `android/app/google-services.json`, `ios/Runner/GoogleService-Info.plist`).
 Crashlytics sends crash reports from release builds only
-(`lib/monitoring/crashlytics_manager.dart`). Analytics is built in but switched
-off: `collectionAllowed` in `lib/monitoring/analytics_manager.dart`.
+(`lib/monitoring/crashlytics_manager.dart`). Analytics sends usage statistics
+from release builds only, on phones and on the web; `collectionAllowed` in
+`lib/monitoring/analytics_manager.dart` switches it off. Children use the app,
+so advertising IDs and ad personalisation are off. Build for iOS without
+Google's advertising ID code:
+
+    FIREBASE_ANALYTICS_WITHOUT_ADID=true flutter build ipa --release
+
+If you change what is collected, change the privacy policy too, and publish it
+before the new app.
 
 The privacy policy and terms are `web/privacy/` and `web/terms/`, published
 with the web version and linked from the About screen.

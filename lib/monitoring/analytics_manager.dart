@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:firebase_analytics/firebase_analytics.dart';
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 
 import 'firebase_setup.dart';
@@ -9,16 +10,28 @@ import 'firebase_setup.dart';
 ///
 /// Nothing is sent unless [collectionAllowed] is true, and never from a debug
 /// build. Events carry no names, emails, dates of birth, places, project names
-/// or anything a user typed. The app has no accounts. Advertising IDs
-/// and ad personalisation are off in the native settings.
+/// or anything a user typed. The app has no accounts. Children use the app, so
+/// advertising IDs and ad personalisation are off: in the native settings, and
+/// in [start], which also covers the web.
 class AnalyticsManager {
   AnalyticsManager._();
 
   static final instance = AnalyticsManager._();
 
-  /// The switch. Off until the decision about users under 18 is made; see the
-  /// privacy policy. Turn it on here, and every event below starts to flow.
-  static const collectionAllowed = false;
+  /// The switch for every event below. What is collected must match "Usage
+  /// statistics" in the privacy policy, web/privacy/index.html.
+  static const collectionAllowed = true;
+
+  /// Settings of Google's script on the web: no advertising features, and no
+  /// page view when it loads ([screen] reports the screens). "Enhanced
+  /// measurement" in Google Analytics can still add page views.
+  static const _webOptions = {
+    'config': {
+      'allow_google_signals': false,
+      'allow_ad_personalization_signals': false,
+      'send_page_view': false,
+    },
+  };
 
   // Screens
   static const screenWork = 'work';
@@ -93,7 +106,15 @@ class AnalyticsManager {
     if (!kReleaseMode || !collectionAllowed) return;
     try {
       await startFirebase();
-      final analytics = FirebaseAnalytics.instance;
+      final analytics = FirebaseAnalytics.instanceFor(
+        app: Firebase.app(),
+        webOptions: kIsWeb ? _webOptions : null,
+      );
+      await analytics.setConsent(
+        adStorageConsentGranted: false,
+        adUserDataConsentGranted: false,
+        adPersonalizationSignalsConsentGranted: false,
+      );
       await analytics.setAnalyticsCollectionEnabled(true);
       _analytics = analytics;
     } catch (error) {
